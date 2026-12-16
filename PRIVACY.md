@@ -10,7 +10,7 @@ moderators install it.
 
 - Public Curve Status incident data from `status.curve.com`.
 - The installing subreddit name and basic Reddit context needed to create
-  incident posts/comments and run moderator menu actions.
+  incident posts, edit those posts with later updates, and run moderator menu actions.
 - Moderator status/permissions only to verify that moderator-only menu actions
   are being used by an authorised moderator.
 
@@ -23,11 +23,11 @@ Per installation, the app stores operational state in Devvit Redis, such as:
 
 - Curve incident IDs already seen;
 - Reddit post IDs created for those incidents;
-- incident update IDs already included in a post or published as comments;
+- incident update IDs already included in a post;
 - a short-lived lock used to prevent overlapping sync runs.
 
-This state is used only to avoid duplicate posts/comments and to attach updates
-to the correct Reddit post.
+This state is used only to avoid duplicate posts and to edit updates into
+the correct Reddit post.
 
 ## Sharing
 

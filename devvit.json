@@ -58,7 +58,7 @@
       },
       "includeScheduledMaintenances": {
         "defaultValue": false,
-        "helpText": "Off by default. When enabled, scheduled maintenances use the same one-post-per-event and comment-per-update flow as incidents.",
+        "helpText": "Off by default. When enabled, scheduled maintenances use the same one-post-per-event flow as incidents, with updates edited into the post.",
         "label": "Also post scheduled maintenances",
         "type": "boolean"
       },

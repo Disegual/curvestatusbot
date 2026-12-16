@@ -33,7 +33,7 @@ export type CurveEvent = {
 
 export type IncidentState = {
   postId?: string;
-  /** Update IDs already included in the post body or published as comments. */
+  /** Update IDs already included in the post body. */
   publishedUpdateIds: string[];
   /** True when this event existed in the first successful baseline poll. */
   baseline: boolean;
@@ -62,10 +62,7 @@ export type Publisher = {
     flairId?: string;
     flairText?: string;
   }): Promise<{ id: string }>;
-  createComment(input: {
-    postId: string;
-    text: string;
-  }): Promise<{ id: string }>;
+  editPost(input: { postId: string; text: string }): Promise<void>;
   /** Return true only when the stored post is known deleted/removed/gone. */
   isPostUnavailable?(postId: string): Promise<boolean>;
   setPostFlair?(input: {
@@ -87,7 +84,7 @@ export type SyncResult = {
   baseline: boolean;
   fetched: number;
   postsCreated: number;
-  commentsCreated: number;
+  postsUpdated: number;
   suppressed: number;
   skippedLocked: boolean;
   errors: string[];

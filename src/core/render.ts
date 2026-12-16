@@ -91,22 +91,13 @@ export function renderPostBody(
   if (includedUpdates.length > 0) {
     lines.push(includedUpdates.length === 1 ? '## Update' : '## Updates so far');
     lines.push('');
-    lines.push(includedUpdates.map(renderUpdateBlock).join('\n\n---\n\n'));
+    lines.push(includedUpdates.map(renderUpdateBlock).join('\n\n***\n\n'));
     lines.push('');
   }
 
   lines.push(
-    'New official updates will be added as comments on this post. This is an automated mirror of Curve Status and is not a substitute for Curve support.'
+    '**This post will be edited as new official updates are published.** This is an automated mirror of Curve Status and is not a substitute for Curve support.'
   );
   return lines.join('\n');
 }
 
-export function renderUpdateComment(
-  event: CurveEvent,
-  update: CurveUpdate
-): string {
-  const resolvedNote = isResolvedStatus(update.status)
-    ? '\n\nThis incident is now marked as resolved on Curve Status.'
-    : '';
-  return `## Curve Status update\n\n${renderUpdateBlock(update)}${resolvedNote}\n\nOfficial incident page: ${eventUrl(event)}`;
-}

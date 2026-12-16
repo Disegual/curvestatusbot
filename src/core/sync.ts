@@ -1,4 +1,4 @@
-import { renderPostBody, renderTitle, renderUpdateComment } from './render.js';
+import { renderPostBody, renderTitle } from './render.js';
 import { isActiveStatus, isResolvedStatus } from './statuspage.js';
 import type {
   CurveEvent,
@@ -109,7 +109,7 @@ async function maybeApplyResolvedFlair(
     state.resolvedFlairApplied = true;
     await saveState(store, event, state);
   } catch (error) {
-    // Flair is cosmetic here; never block update comments because it failed.
+    // Flair is cosmetic here; never block post updates because it failed.
     console.error(
       `[curve-status] Could not apply resolved flair for ${event.key}`,
       error
@@ -125,9 +125,8 @@ async function createPostForEvent(
   store: KeyValueStore,
   result: SyncResult
 ): Promise<void> {
-  // Include every update known at creation time in the post body. This avoids
-  // comment spam when an incident is first seen with several updates, while
-  // later updates still get their own comments.
+  // Include every update known at creation time in the post body. Later
+  // updates edit this same post instead of creating comments.
   const post = await publisher.createPost({
     title: renderTitle(event),
     text: renderPostBody(event, event.updates),
@@ -149,7 +148,7 @@ async function createPostForEvent(
   console.log(`[curve-status] Created post ${post.id} for ${event.key}`);
 }
 
-async function publishMissingUpdates(
+async function updatePostWithMissingUpdates(
   event: CurveEvent,
   state: IncidentState,
   publisher: Publisher,
@@ -160,36 +159,38 @@ async function publishMissingUpdates(
   if (!state.postId) return;
   const published = new Set(state.publishedUpdateIds);
   const missing = event.updates.filter((update) => !published.has(update.id));
+  const statusChanged = state.lastStatus !== undefined && state.lastStatus !== event.status;
+  if (missing.length === 0 && !statusChanged) return;
 
-  for (const update of missing) {
-    try {
-      const comment = await publisher.createComment({
-        postId: state.postId,
-        text: renderUpdateComment(event, update),
-      });
-      state.publishedUpdateIds.push(update.id);
-      // Save after every comment: a crash later in the loop must not cause
-      // this update to be commented again on the next poll.
-      await saveState(store, event, state);
-      result.commentsCreated += 1;
-      console.log(
-        `[curve-status] Commented update ${update.id} on ${state.postId} as ${comment.id}`
-      );
-    } catch (error) {
-      const unavailable = publisher.isPostUnavailable
-        ? await publisher.isPostUnavailable(state.postId).catch(() => false)
-        : false;
-      if (!unavailable) throw error;
+  try {
+    await publisher.editPost({
+      postId: state.postId,
+      text: renderPostBody(event, event.updates),
+    });
+    state.publishedUpdateIds = [
+      ...new Set([
+        ...state.publishedUpdateIds,
+        ...event.updates.map((update) => update.id),
+      ]),
+    ];
+    await saveState(store, event, state);
+    result.postsUpdated += 1;
+    console.log(
+      `[curve-status] Edited post ${state.postId} for ${event.key} with ${missing.length} new update(s)`
+    );
+  } catch (error) {
+    const unavailable = publisher.isPostUnavailable
+      ? await publisher.isPostUnavailable(state.postId).catch(() => false)
+      : false;
+    if (!unavailable) throw error;
 
-      console.error(
-        `[curve-status] Stored post ${state.postId} for ${event.key} is unavailable; creating one replacement post`
-      );
-      state.replacementCount = (state.replacementCount ?? 0) + 1;
-      delete state.postId;
-      delete state.resolvedFlairApplied;
-      await createPostForEvent(event, state, publisher, settings, store, result);
-      return;
-    }
+    console.error(
+      `[curve-status] Stored post ${state.postId} for ${event.key} is unavailable; creating one replacement post`
+    );
+    state.replacementCount = (state.replacementCount ?? 0) + 1;
+    delete state.postId;
+    delete state.resolvedFlairApplied;
+    await createPostForEvent(event, state, publisher, settings, store, result);
   }
 }
 
@@ -251,7 +252,7 @@ async function processEvent(
     return;
   }
 
-  await publishMissingUpdates(event, state, publisher, settings, store, result);
+  await updatePostWithMissingUpdates(event, state, publisher, settings, store, result);
   await maybeApplyResolvedFlair(event, state, publisher, settings, store);
 }
 
@@ -269,7 +270,7 @@ export async function syncCurveEvents(input: {
     baseline: false,
     fetched: input.events.length,
     postsCreated: 0,
-    commentsCreated: 0,
+    postsUpdated: 0,
     suppressed: 0,
     skippedLocked: false,
     errors: [],
@@ -305,7 +306,7 @@ export async function syncCurveEvents(input: {
         result.errors.push(`${event.key}: ${message}`);
         console.error(`[curve-status] Failed processing ${event.key}`, error);
         // Continue with other incidents; unpublished work is retried next poll
-        // because state is only advanced after a successful post/comment.
+        // because state is only advanced after a successful post creation/edit.
       }
     }
 

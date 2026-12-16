@@ -33,9 +33,9 @@ class MemoryStore implements KeyValueStore {
 
 class FakePublisher implements Publisher {
   posts: { id: string; title: string; text: string }[] = [];
-  comments: { id: string; postId: string; text: string }[] = [];
+  edits: { postId: string; text: string }[] = [];
   unavailable = new Set<string>();
-  failComments = false;
+  failEdits = false;
 
   async createPost(input: {
     title: string;
@@ -46,16 +46,13 @@ class FakePublisher implements Publisher {
     return { id };
   }
 
-  async createComment(input: {
-    postId: string;
-    text: string;
-  }): Promise<{ id: string }> {
-    if (this.failComments || this.unavailable.has(input.postId)) {
-      throw new Error('comment failed');
+  async editPost(input: { postId: string; text: string }): Promise<void> {
+    if (this.failEdits || this.unavailable.has(input.postId)) {
+      throw new Error('edit failed');
     }
-    const id = `t1_comment${this.comments.length + 1}`;
-    this.comments.push({ id, postId: input.postId, text: input.text });
-    return { id };
+    this.edits.push({ postId: input.postId, text: input.text });
+    const post = this.posts.find((candidate) => candidate.id === input.postId);
+    if (post) post.text = input.text;
   }
 
   async isPostUnavailable(postId: string): Promise<boolean> {
@@ -148,7 +145,7 @@ test('new incident creates one post and duplicate polls do not duplicate it', as
   });
 
   assert.equal(publisher.posts.length, 1);
-  assert.equal(publisher.comments.length, 0);
+  assert.equal(publisher.edits.length, 0);
   assert.equal(again.postsCreated, 0);
   assert.match(publisher.posts[0]?.text ?? '', /Affected services/);
   assert.match(publisher.posts[0]?.text ?? '', /2026-12-16 10:00 UTC/);
@@ -159,7 +156,7 @@ test('new incident creates one post and duplicate polls do not duplicate it', as
   assert.doesNotMatch(publisher.posts[0]?.text ?? '', /stspg\.io/);
 });
 
-test('multiple new updates are commented once, in chronological order', async () => {
+test('multiple new updates edit the post once, separated by ***', async () => {
   const store = await baselineDoneStore();
   const publisher = new FakePublisher();
   await syncCurveEvents({ events: [event()], store, publisher, settings });
@@ -188,16 +185,21 @@ test('multiple new updates are commented once, in chronological order', async ()
   await syncCurveEvents({ events: [updated], store, publisher, settings });
   await syncCurveEvents({ events: [updated], store, publisher, settings });
 
-  assert.equal(publisher.comments.length, 2);
-  assert.match(publisher.comments[0]?.text ?? '', /Second update/);
-  assert.match(publisher.comments[1]?.text ?? '', /Third update/);
+  assert.equal(publisher.edits.length, 1);
+  assert.match(publisher.posts[0]?.text ?? '', /Second update/);
+  assert.match(publisher.posts[0]?.text ?? '', /Third update/);
   assert.match(
-    publisher.comments[0]?.text ?? '',
-    /Official incident page: https:\/\/status\.curve\.com\/incidents\/inc-1/
+    publisher.posts[0]?.text ?? '',
+    /Second update\.[\s\S]*\n\n\*\*\*\n\n\*\*Monitoring/
   );
+  assert.match(
+    publisher.posts[0]?.text ?? '',
+    /Official incident page:\*\* https:\/\/status\.curve\.com\/incidents\/inc-1/
+  );
+  assert.doesNotMatch(publisher.posts[0]?.text ?? '', /added as comments/);
 });
 
-test('resolution update becomes a final comment', async () => {
+test('resolution update edits the post', async () => {
   const store = await baselineDoneStore();
   const publisher = new FakePublisher();
   await syncCurveEvents({ events: [event()], store, publisher, settings });
@@ -217,8 +219,9 @@ test('resolution update becomes a final comment', async () => {
   });
   await syncCurveEvents({ events: [resolved], store, publisher, settings });
 
-  assert.equal(publisher.comments.length, 1);
-  assert.match(publisher.comments[0]?.text ?? '', /now marked as resolved/);
+  assert.equal(publisher.edits.length, 1);
+  assert.match(publisher.posts[0]?.text ?? '', /\*\*Status:\*\* Resolved/);
+  assert.match(publisher.posts[0]?.text ?? '', /Payments are working normally again/);
 });
 
 test('incident without components or shortlink still renders with direct incident link', async () => {
@@ -238,7 +241,7 @@ test('incident without components or shortlink still renders with direct inciden
   assert.doesNotMatch(publisher.posts[0]?.text ?? '', /Affected services/);
 });
 
-test('comment failure leaves update unpublished for the next poll', async () => {
+test('edit failure leaves update unpublished for the next poll', async () => {
   const store = await baselineDoneStore();
   const publisher = new FakePublisher();
   await syncCurveEvents({ events: [event()], store, publisher, settings });
@@ -254,14 +257,14 @@ test('comment failure leaves update unpublished for the next poll', async () => 
       },
     ],
   });
-  publisher.failComments = true;
+  publisher.failEdits = true;
   const failed = await syncCurveEvents({
     events: [updated],
     store,
     publisher,
     settings,
   });
-  publisher.failComments = false;
+  publisher.failEdits = false;
   const retried = await syncCurveEvents({
     events: [updated],
     store,
@@ -270,8 +273,9 @@ test('comment failure leaves update unpublished for the next poll', async () => 
   });
 
   assert.equal(failed.errors.length, 1);
-  assert.equal(retried.commentsCreated, 1);
-  assert.equal(publisher.comments.length, 1);
+  assert.equal(retried.postsUpdated, 1);
+  assert.equal(publisher.edits.length, 1);
+  assert.match(publisher.posts[0]?.text ?? '', /Retry me/);
 });
 
 test('deleted stored post is replaced once with the full update history', async () => {
@@ -301,7 +305,7 @@ test('deleted stored post is replaced once with the full update history', async 
   assert.equal(result.postsCreated, 1);
   assert.equal(publisher.posts.length, 2);
   assert.match(publisher.posts[1]?.text ?? '', /Replacement should include this/);
-  assert.equal(publisher.comments.length, 0);
+  assert.equal(publisher.edits.length, 0);
 });
 
 test('parser accepts Statuspage shape and sorts updates chronologically', () => {

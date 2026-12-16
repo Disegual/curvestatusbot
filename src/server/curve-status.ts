@@ -85,13 +85,9 @@ function createPublisher(subredditName: string): Publisher {
       });
       return { id: post.id };
     },
-    async createComment(input) {
-      const comment = await reddit.submitComment({
-        id: input.postId as T3,
-        text: input.text,
-        runAs: 'APP',
-      });
-      return { id: comment.id };
+    async editPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.edit({ text: input.text });
     },
     async isPostUnavailable(postId) {
       try {
@@ -127,7 +123,7 @@ export async function runCurveStatusSync(
       baseline: false,
       fetched: 0,
       postsCreated: 0,
-      commentsCreated: 0,
+      postsUpdated: 0,
       suppressed: 0,
       skippedLocked: false,
       errors: [],

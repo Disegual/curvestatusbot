@@ -10,7 +10,7 @@ https://status.curve.com into the installing subreddit.
 
 - Checks the public Curve Status incident feed periodically.
 - Creates one Reddit post for each new incident.
-- Adds later official incident updates as comments on that post.
+- Edits that post to add later official incident updates to its body.
 - Provides moderator menu actions to run a check immediately and to view/open
   the current or latest Curve Status incident.
 - May optionally post scheduled maintenance events if moderators enable that

@@ -83,7 +83,7 @@ async function handleMenu(respond: Respond): Promise<void> {
       ? 'Curve Status polling is disabled in the app settings.'
       : result.skippedLocked
         ? 'A Curve Status check is already running.'
-        : `Curve Status checked: ${result.postsCreated} post(s), ${result.commentsCreated} comment(s), ${result.errors.length} error(s).`;
+        : `Curve Status checked: ${result.postsCreated} post(s) created, ${result.postsUpdated} post(s) updated, ${result.errors.length} error(s).`;
 
   await respond(200, {
     showToast: {
