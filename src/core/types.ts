@@ -40,6 +40,9 @@ export type IncidentState = {
   /** True when baseline deliberately suppressed a resolved historical event. */
   suppressed: boolean;
   resolvedFlairApplied?: boolean;
+  postPinned?: boolean;
+  postDistinguished?: boolean;
+  commentsLocked?: boolean;
   replacementCount?: number;
   lastStatus?: string;
   updatedAt: string;
@@ -70,6 +73,10 @@ export type Publisher = {
     flairId?: string;
     flairText?: string;
   }): Promise<void>;
+  pinPost?(input: { postId: string }): Promise<void>;
+  distinguishPost?(input: { postId: string }): Promise<void>;
+  lockPost?(input: { postId: string }): Promise<void>;
+  unlockPost?(input: { postId: string }): Promise<void>;
 };
 
 export type SyncSettings = {

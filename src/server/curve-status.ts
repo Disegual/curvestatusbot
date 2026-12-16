@@ -118,6 +118,22 @@ function createPublisher(subredditName: string): Publisher {
         return false;
       }
     },
+    async pinPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.sticky();
+    },
+    async distinguishPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.distinguish();
+    },
+    async lockPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.lock();
+    },
+    async unlockPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.unlock();
+    },
     async setPostFlair(input) {
       await reddit.setPostFlair({
         subredditName,

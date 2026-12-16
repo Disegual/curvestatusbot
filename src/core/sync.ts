@@ -41,6 +41,9 @@ async function loadState(
       ...(parsed.resolvedFlairApplied
         ? { resolvedFlairApplied: true }
         : {}),
+      ...(parsed.postPinned ? { postPinned: true } : {}),
+      ...(parsed.postDistinguished ? { postDistinguished: true } : {}),
+      ...(parsed.commentsLocked ? { commentsLocked: true } : {}),
       ...(typeof parsed.replacementCount === 'number'
         ? { replacementCount: parsed.replacementCount }
         : {}),
@@ -117,6 +120,85 @@ async function maybeApplyResolvedFlair(
   }
 }
 
+async function ensurePostModerationState(
+  event: CurveEvent,
+  state: IncidentState,
+  publisher: Publisher,
+  store: KeyValueStore
+): Promise<void> {
+  if (!state.postId) return;
+  let changed = false;
+
+  if (!state.postPinned && publisher.pinPost) {
+    try {
+      await publisher.pinPost({ postId: state.postId });
+      state.postPinned = true;
+      changed = true;
+      console.log(`[curve-status] Pinned post ${state.postId} for ${event.key}`);
+    } catch (error) {
+      // Retried on the next poll because postPinned remains unset.
+      console.error(
+        `[curve-status] Could not pin post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
+  }
+
+  if (!state.postDistinguished && publisher.distinguishPost) {
+    try {
+      await publisher.distinguishPost({ postId: state.postId });
+      state.postDistinguished = true;
+      changed = true;
+      console.log(
+        `[curve-status] Distinguished post ${state.postId} for ${event.key}`
+      );
+    } catch (error) {
+      // Retried on the next poll because postDistinguished remains unset.
+      console.error(
+        `[curve-status] Could not distinguish post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
+  }
+
+  if (isResolvedStatus(event.status) && !state.commentsLocked && publisher.lockPost) {
+    try {
+      await publisher.lockPost({ postId: state.postId });
+      state.commentsLocked = true;
+      changed = true;
+      console.log(
+        `[curve-status] Locked comments on post ${state.postId} for resolved ${event.key}`
+      );
+    } catch (error) {
+      // Retried on the next poll because commentsLocked remains unset.
+      console.error(
+        `[curve-status] Could not lock comments on post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
+  } else if (
+    isActiveStatus(event.status) &&
+    state.commentsLocked &&
+    publisher.unlockPost
+  ) {
+    try {
+      await publisher.unlockPost({ postId: state.postId });
+      delete state.commentsLocked;
+      changed = true;
+      console.log(
+        `[curve-status] Unlocked comments on post ${state.postId} for reopened ${event.key}`
+      );
+    } catch (error) {
+      console.error(
+        `[curve-status] Could not unlock comments on post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
+  }
+
+  if (changed) await saveState(store, event, state);
+}
+
 async function createPostForEvent(
   event: CurveEvent,
   state: IncidentState,
@@ -143,9 +225,13 @@ async function createPostForEvent(
   if (isResolvedStatus(event.status) && settings.resolvedFlairId) {
     state.resolvedFlairApplied = true;
   }
+  delete state.postPinned;
+  delete state.postDistinguished;
+  delete state.commentsLocked;
   await saveState(store, event, state);
   result.postsCreated += 1;
   console.log(`[curve-status] Created post ${post.id} for ${event.key}`);
+  await ensurePostModerationState(event, state, publisher, store);
 }
 
 async function updatePostWithMissingUpdates(
@@ -190,6 +276,9 @@ async function updatePostWithMissingUpdates(
     state.replacementCount = (state.replacementCount ?? 0) + 1;
     delete state.postId;
     delete state.resolvedFlairApplied;
+    delete state.postPinned;
+    delete state.postDistinguished;
+    delete state.commentsLocked;
     await createPostForEvent(event, state, publisher, settings, store, result);
   }
 }
@@ -254,6 +343,7 @@ async function processEvent(
 
   await updatePostWithMissingUpdates(event, state, publisher, settings, store, result);
   await maybeApplyResolvedFlair(event, state, publisher, settings, store);
+  await ensurePostModerationState(event, state, publisher, store);
 }
 
 /**

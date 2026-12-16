@@ -5,7 +5,8 @@ Status incidents into the subreddit where it is installed (intended:
 r/CurveCard).
 
 - Polls Curve Status every 5 minutes using the Devvit scheduler.
-- Creates **one Reddit post per new incident**, including a
+- Creates **one Reddit post per new incident**, pins/stickies and distinguishes it as a moderator post, and locks
+  comments automatically once the incident is resolved. The post includes a
   **“This incident affected: …”** line listing the affected Curve components.
 - Uses the legacy r/CurveCard post format: title
   `Curve Status Update: {incident title}`, the existing
@@ -23,7 +24,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.7**.
+The app is published as unlisted; the latest functional update is **v0.0.8**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -172,10 +173,20 @@ npm run launch      # devvit publish / review submission
 - Only incidents returned by the public incidents endpoint are mirrored. If
   Curve removes/rewrites an old update without adding a new update ID or
   changing incident status, the app may not refresh the Reddit post.
-- The app does not pin/highlight posts or lock comments. It edits the
-  original post body when new updates arrive, with optional resolved flair.
+- Incident posts are pinned/stickied and moderator-distinguished when
+  created. Comments are locked
+  automatically after resolution and unlocked again if Curve reopens the
+  incident as active.
 
 ## Changelog
+
+### v0.0.8 — 2026-12-16
+
+- Incident posts are now pinned/stickied and moderator-distinguished
+  automatically when created.
+- Comments are locked automatically once an incident is resolved, and
+  unlocked again if Curve reopens it as active.
+- Pin/distinguish/lock failures are retried on later polls without duplicating the post.
 
 ### v0.0.7 — 2026-12-16
 
@@ -188,6 +199,14 @@ npm run launch      # devvit publish / review submission
   official incident URL.
 - The app now automatically uses the existing `⚡Service Update` post flair
   template when available, unless moderators configure an override.
+
+### v0.0.6 — 2026-12-16
+
+- Bug fix.
+
+### v0.0.5 — 2026-12-16
+
+- Bug fix.
 
 ### v0.0.4 — 2026-12-16
 

@@ -35,6 +35,10 @@ class FakePublisher implements Publisher {
   posts: { id: string; title: string; text: string }[] = [];
   edits: { postId: string; text: string }[] = [];
   unavailable = new Set<string>();
+  pinned: string[] = [];
+  distinguished: string[] = [];
+  locked: string[] = [];
+  unlocked: string[] = [];
   failEdits = false;
 
   async createPost(input: {
@@ -53,6 +57,22 @@ class FakePublisher implements Publisher {
     this.edits.push({ postId: input.postId, text: input.text });
     const post = this.posts.find((candidate) => candidate.id === input.postId);
     if (post) post.text = input.text;
+  }
+
+  async pinPost(input: { postId: string }): Promise<void> {
+    this.pinned.push(input.postId);
+  }
+
+  async distinguishPost(input: { postId: string }): Promise<void> {
+    this.distinguished.push(input.postId);
+  }
+
+  async lockPost(input: { postId: string }): Promise<void> {
+    this.locked.push(input.postId);
+  }
+
+  async unlockPost(input: { postId: string }): Promise<void> {
+    this.unlocked.push(input.postId);
   }
 
   async isPostUnavailable(postId: string): Promise<boolean> {
@@ -154,6 +174,9 @@ test('new incident creates one post and duplicate polls do not duplicate it', as
   assert.equal(publisher.posts.length, 1);
   assert.equal(publisher.edits.length, 0);
   assert.equal(again.postsCreated, 0);
+  assert.deepEqual(publisher.pinned, ['t3_post1']);
+  assert.deepEqual(publisher.distinguished, ['t3_post1']);
+  assert.deepEqual(publisher.locked, []);
   assert.match(
     publisher.posts[0]?.text ?? '',
     /This incident affected: Transactions processing, In-app Curve functionality, and Mobile wallet and wearables \(Apple Pay, Google Pay, Samsung Pay, etc\)\./
@@ -230,8 +253,25 @@ test('resolution update edits the post', async () => {
   await syncCurveEvents({ events: [resolved], store, publisher, settings });
 
   assert.equal(publisher.edits.length, 1);
+  assert.deepEqual(publisher.pinned, ['t3_post1']);
+  assert.deepEqual(publisher.locked, ['t3_post1']);
   assert.match(publisher.posts[0]?.text ?? '', /Dec 16 , 11:00 UTC\n\nResolved - Payments are working normally again\./);
   assert.match(publisher.posts[0]?.text ?? '', /Payments are working normally again/);
+
+  const reopened = event({
+    status: 'investigating',
+    updates: [
+      ...resolved.updates,
+      {
+        id: 'upd-reopened',
+        status: 'investigating',
+        body: 'The issue has returned.',
+        createdAt: '2026-12-16T11:10:00.000Z',
+      },
+    ],
+  });
+  await syncCurveEvents({ events: [reopened], store, publisher, settings });
+  assert.deepEqual(publisher.unlocked, ['t3_post1']);
 });
 
 test('incident without components or shortlink still renders with direct incident link', async () => {
