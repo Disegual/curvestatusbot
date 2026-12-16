@@ -38,6 +38,7 @@ class FakePublisher implements Publisher {
   pinned: string[] = [];
   unpinned: string[] = [];
   distinguished: string[] = [];
+  undistinguished: string[] = [];
   locked: string[] = [];
   unlocked: string[] = [];
   failEdits = false;
@@ -70,6 +71,10 @@ class FakePublisher implements Publisher {
 
   async distinguishPost(input: { postId: string }): Promise<void> {
     this.distinguished.push(input.postId);
+  }
+
+  async undistinguishPost(input: { postId: string }): Promise<void> {
+    this.undistinguished.push(input.postId);
   }
 
   async lockPost(input: { postId: string }): Promise<void> {
@@ -409,4 +414,131 @@ test('parser rejects an API payload without incidents array', () => {
     () => parseStatuspagePayload({ status: { indicator: 'none' } }, 'incident'),
     /did not contain incidents/
   );
+});
+
+test('silent Curve changes edit the existing post', async () => {
+  const store = await baselineDoneStore();
+  const publisher = new FakePublisher();
+  await syncCurveEvents({ events: [event()], store, publisher, settings });
+  const changed = event({
+    components: [{ name: 'Curve Pay', status: 'partial_outage' }],
+    updates: [
+      {
+        id: 'upd-1',
+        status: 'investigating',
+        body: 'We are investigating delayed payments and card declines.',
+        createdAt: '2026-12-16T10:01:00.000Z',
+      },
+    ],
+  });
+  await syncCurveEvents({ events: [changed], store, publisher, settings });
+  assert.equal(publisher.edits.length, 1);
+  assert.match(publisher.posts[0]?.text ?? '', /card declines/);
+  assert.match(publisher.posts[0]?.text ?? '', /This incident affected: Curve Pay/);
+});
+
+test('scheduled maintenance is announced 24 hours before it starts', async () => {
+  const store = await baselineDoneStore();
+  const publisher = new FakePublisher();
+  const maintenance = event({
+    key: 'maintenance:maint-1',
+    sourceId: 'maint-1',
+    kind: 'maintenance',
+    name: 'Planned maintenance',
+    status: 'scheduled',
+    scheduledFor: '2026-12-20T10:00:00.000Z',
+    scheduledUntil: '2026-12-20T11:00:00.000Z',
+    updates: [],
+  });
+  const maintenanceSettings: SyncSettings = {
+    includeScheduledMaintenances: true,
+  };
+  await syncCurveEvents({
+    events: [maintenance],
+    store,
+    publisher,
+    settings: maintenanceSettings,
+    now: new Date('2026-12-16T10:00:00.000Z'),
+  });
+  assert.equal(publisher.posts.length, 0);
+  await syncCurveEvents({
+    events: [maintenance],
+    store,
+    publisher,
+    settings: maintenanceSettings,
+    now: new Date('2026-12-19T10:00:00.000Z'),
+  });
+  assert.equal(publisher.posts.length, 1);
+  assert.deepEqual(publisher.pinned, ['t3_post1']);
+});
+
+test('pin distinguish and lock settings control moderation state', async () => {
+  const store = await baselineDoneStore();
+  const publisher = new FakePublisher();
+  const off: SyncSettings = {
+    includeScheduledMaintenances: false,
+    pinPosts: false,
+    distinguishPosts: false,
+    lockResolvedPosts: false,
+  };
+  await syncCurveEvents({ events: [event()], store, publisher, settings: off });
+  const resolved = event({
+    status: 'resolved',
+    updates: [
+      ...event().updates,
+      {
+        id: 'upd-resolved',
+        status: 'resolved',
+        body: 'Fixed.',
+        createdAt: '2026-12-16T11:00:00.000Z',
+      },
+    ],
+  });
+  await syncCurveEvents({ events: [resolved], store, publisher, settings: off });
+  assert.deepEqual(publisher.pinned, []);
+  assert.deepEqual(publisher.distinguished, []);
+  assert.deepEqual(publisher.locked, []);
+
+  const store2 = await baselineDoneStore();
+  const publisher2 = new FakePublisher();
+  await syncCurveEvents({ events: [event()], store: store2, publisher: publisher2, settings });
+  await syncCurveEvents({ events: [event()], store: store2, publisher: publisher2, settings: off });
+  assert.deepEqual(publisher2.unpinned, ['t3_post1']);
+  assert.deepEqual(publisher2.undistinguished, ['t3_post1']);
+});
+
+test('repair force recreates suppressed or unavailable latest posts', async () => {
+  const store = new MemoryStore();
+  const publisher = new FakePublisher();
+  const resolved = event({
+    status: 'resolved',
+    updates: [
+      ...event().updates,
+      {
+        id: 'upd-resolved',
+        status: 'resolved',
+        body: 'Fixed.',
+        createdAt: '2026-12-16T11:00:00.000Z',
+      },
+    ],
+  });
+  await syncCurveEvents({ events: [resolved], store, publisher, settings });
+  assert.equal(publisher.posts.length, 0);
+  await syncCurveEvents({
+    events: [resolved],
+    store,
+    publisher,
+    settings,
+    forceEventKey: resolved.key,
+  });
+  assert.equal(publisher.posts.length, 1);
+  publisher.unavailable.add('t3_post1');
+  await syncCurveEvents({
+    events: [resolved],
+    store,
+    publisher,
+    settings,
+    forceEventKey: resolved.key,
+  });
+  assert.equal(publisher.posts.length, 2);
 });

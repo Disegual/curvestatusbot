@@ -19,6 +19,7 @@ import {
   getBotHealth,
   getLatestCurveStatus,
   getScheduledMaintenance,
+  repairLatestPost,
   runCurveStatusSync,
 } from './server/curve-status.js';
 
@@ -181,6 +182,33 @@ async function handleBotHealthMenu(respond: Respond): Promise<void> {
   }
 }
 
+async function handleRepairLatestPostMenu(respond: Respond): Promise<void> {
+  if (!(await hasModeratorPostPermission())) {
+    await respond(200, {
+      showToast: {
+        text: 'You need moderator post permissions to repair the latest post.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+    return;
+  }
+  try {
+    const repair = await repairLatestPost();
+    await respond(200, {
+      showToast: { text: repair.text, appearance: repair.appearance },
+      navigateTo: repair.url,
+    } satisfies UiResponse);
+  } catch (error) {
+    console.error('[curve-status] Repair-latest-post menu failed', error);
+    await respond(200, {
+      showToast: {
+        text: 'Repair latest post failed. See app logs.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+  }
+}
+
 const server = createServer(async (req, res) => {
   // Devvit's request context can be lost across the request-body stream in
   // the playtest runtime. Capture it before reading the body and restore it
@@ -274,6 +302,17 @@ const server = createServer(async (req, res) => {
           );
         } else {
           await handleBotHealthMenu(respond);
+        }
+        return;
+      }
+      case '/internal/menu/repair-latest-post': {
+        await readJson<MenuItemRequest>(req);
+        if (requestContext) {
+          await runWithContext(requestContext, async () =>
+            handleRepairLatestPostMenu(respond)
+          );
+        } else {
+          await handleRepairLatestPostMenu(respond);
         }
         return;
       }

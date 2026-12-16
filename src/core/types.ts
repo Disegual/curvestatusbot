@@ -39,7 +39,8 @@ export type IncidentState = {
   baseline: boolean;
   /** True when baseline deliberately suppressed a resolved historical event. */
   suppressed: boolean;
-  resolvedFlairApplied?: boolean;
+  renderedBodyHash?: string;
+  waitingForMaintenanceWindow?: boolean;
   postPinned?: boolean;
   postDistinguished?: boolean;
   commentsLocked?: boolean;
@@ -63,29 +64,25 @@ export type Publisher = {
     title: string;
     text: string;
     flairId?: string;
-    flairText?: string;
   }): Promise<{ id: string }>;
   editPost(input: { postId: string; text: string }): Promise<void>;
   /** Return true only when the stored post is known deleted/removed/gone. */
   isPostUnavailable?(postId: string): Promise<boolean>;
-  setPostFlair?(input: {
-    postId: string;
-    flairId?: string;
-    flairText?: string;
-  }): Promise<void>;
   pinPost?(input: { postId: string }): Promise<void>;
   unpinPost?(input: { postId: string }): Promise<void>;
   distinguishPost?(input: { postId: string }): Promise<void>;
+  undistinguishPost?(input: { postId: string }): Promise<void>;
   lockPost?(input: { postId: string }): Promise<void>;
   unlockPost?(input: { postId: string }): Promise<void>;
 };
 
 export type SyncSettings = {
   includeScheduledMaintenances: boolean;
+  /** Automatic legacy flair template, resolved by the server layer. */
   postFlairId?: string;
-  postFlairText?: string;
-  resolvedFlairId?: string;
-  resolvedFlairText?: string;
+  pinPosts?: boolean;
+  distinguishPosts?: boolean;
+  lockResolvedPosts?: boolean;
 };
 
 export type SyncResult = {

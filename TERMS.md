@@ -27,7 +27,7 @@ is not a substitute for Curve support or for checking the official status page.
 
 Subreddit moderators who install the app are responsible for deciding whether
 automated incident posts are appropriate for their community, configuring
-flair/settings, and removing or correcting posts if needed. Moderators may
+settings, and removing or correcting posts if needed. Moderators may
 uninstall or disable the app at any time.
 
 ## Acceptable use

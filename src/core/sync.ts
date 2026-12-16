@@ -38,8 +38,11 @@ async function loadState(
           ? parsed.updatedAt
           : new Date().toISOString(),
       ...(typeof parsed.postId === 'string' ? { postId: parsed.postId } : {}),
-      ...(parsed.resolvedFlairApplied
-        ? { resolvedFlairApplied: true }
+      ...(typeof parsed.renderedBodyHash === 'string'
+        ? { renderedBodyHash: parsed.renderedBodyHash }
+        : {}),
+      ...(parsed.waitingForMaintenanceWindow
+        ? { waitingForMaintenanceWindow: true }
         : {}),
       ...(parsed.postPinned ? { postPinned: true } : {}),
       ...(parsed.postDistinguished ? { postDistinguished: true } : {}),
@@ -67,103 +70,68 @@ async function saveState(
   await store.set(eventStateKey(event.key), JSON.stringify(state));
 }
 
-function flairForNewPost(
-  event: CurveEvent,
-  settings: SyncSettings
-): { flairId?: string; flairText?: string } {
-  if (isResolvedStatus(event.status) && settings.resolvedFlairId) {
-    return {
-      flairId: settings.resolvedFlairId,
-      ...(settings.resolvedFlairText
-        ? { flairText: settings.resolvedFlairText }
-        : {}),
-    };
+export function renderedBodyHash(text: string): string {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
   }
-  return {
-    ...(settings.postFlairId ? { flairId: settings.postFlairId } : {}),
-    ...(settings.postFlairText ? { flairText: settings.postFlairText } : {}),
-  };
+  return hash.toString(36);
 }
 
-async function maybeApplyResolvedFlair(
-  event: CurveEvent,
-  state: IncidentState,
-  publisher: Publisher,
-  settings: SyncSettings,
-  store: KeyValueStore
-): Promise<void> {
-  if (
-    !state.postId ||
-    state.resolvedFlairApplied ||
-    !isResolvedStatus(event.status) ||
-    !settings.resolvedFlairId ||
-    !publisher.setPostFlair
-  ) {
-    return;
-  }
-  try {
-    await publisher.setPostFlair({
-      postId: state.postId,
-      flairId: settings.resolvedFlairId,
-      ...(settings.resolvedFlairText
-        ? { flairText: settings.resolvedFlairText }
-        : {}),
-    });
-    state.resolvedFlairApplied = true;
-    await saveState(store, event, state);
-  } catch (error) {
-    // Flair is cosmetic here; never block post updates because it failed.
-    console.error(
-      `[curve-status] Could not apply resolved flair for ${event.key}`,
-      error
-    );
-  }
+const MAINTENANCE_ADVANCE_MS = 24 * 60 * 60 * 1000;
+
+function maintenanceWindowReached(event: CurveEvent, now: Date): boolean {
+  if (event.kind !== 'maintenance') return true;
+  if (event.status.toLowerCase() !== 'scheduled') return true;
+  if (!event.scheduledFor) return true;
+  const scheduledFor = new Date(event.scheduledFor).getTime();
+  if (Number.isNaN(scheduledFor)) return true;
+  return scheduledFor <= now.getTime() + MAINTENANCE_ADVANCE_MS;
 }
 
 async function ensurePostModerationState(
   event: CurveEvent,
   state: IncidentState,
   publisher: Publisher,
-  store: KeyValueStore
+  store: KeyValueStore,
+  settings: SyncSettings
 ): Promise<void> {
   if (!state.postId) return;
   let changed = false;
+  const shouldPin = settings.pinPosts !== false && !isResolvedStatus(event.status);
+  const shouldDistinguish = settings.distinguishPosts !== false;
+  const shouldLock =
+    settings.lockResolvedPosts !== false && isResolvedStatus(event.status);
 
-  if (isResolvedStatus(event.status) && state.postPinned && publisher.unpinPost) {
-    try {
-      await publisher.unpinPost({ postId: state.postId });
-      delete state.postPinned;
-      changed = true;
-      console.log(
-        `[curve-status] Unpinned post ${state.postId} for resolved ${event.key}`
-      );
-    } catch (error) {
-      // Retried on the next poll because postPinned remains set.
-      console.error(
-        `[curve-status] Could not unpin post ${state.postId} for ${event.key}`,
-        error
-      );
-    }
-  } else if (
-    !isResolvedStatus(event.status) &&
-    !state.postPinned &&
-    publisher.pinPost
-  ) {
+  if (shouldPin && !state.postPinned && publisher.pinPost) {
     try {
       await publisher.pinPost({ postId: state.postId });
       state.postPinned = true;
       changed = true;
       console.log(`[curve-status] Pinned post ${state.postId} for ${event.key}`);
     } catch (error) {
-      // Retried on the next poll because postPinned remains unset.
       console.error(
         `[curve-status] Could not pin post ${state.postId} for ${event.key}`,
         error
       );
     }
+  } else if (!shouldPin && state.postPinned && publisher.unpinPost) {
+    try {
+      await publisher.unpinPost({ postId: state.postId });
+      delete state.postPinned;
+      changed = true;
+      console.log(
+        `[curve-status] Unpinned post ${state.postId} for ${event.key}`
+      );
+    } catch (error) {
+      console.error(
+        `[curve-status] Could not unpin post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
   }
 
-  if (!state.postDistinguished && publisher.distinguishPost) {
+  if (shouldDistinguish && !state.postDistinguished && publisher.distinguishPost) {
     try {
       await publisher.distinguishPost({ postId: state.postId });
       state.postDistinguished = true;
@@ -172,15 +140,32 @@ async function ensurePostModerationState(
         `[curve-status] Distinguished post ${state.postId} for ${event.key}`
       );
     } catch (error) {
-      // Retried on the next poll because postDistinguished remains unset.
       console.error(
         `[curve-status] Could not distinguish post ${state.postId} for ${event.key}`,
         error
       );
     }
+  } else if (
+    !shouldDistinguish &&
+    state.postDistinguished &&
+    publisher.undistinguishPost
+  ) {
+    try {
+      await publisher.undistinguishPost({ postId: state.postId });
+      delete state.postDistinguished;
+      changed = true;
+      console.log(
+        `[curve-status] Undistinguished post ${state.postId} for ${event.key}`
+      );
+    } catch (error) {
+      console.error(
+        `[curve-status] Could not undistinguish post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
   }
 
-  if (isResolvedStatus(event.status) && !state.commentsLocked && publisher.lockPost) {
+  if (shouldLock && !state.commentsLocked && publisher.lockPost) {
     try {
       await publisher.lockPost({ postId: state.postId });
       state.commentsLocked = true;
@@ -189,23 +174,18 @@ async function ensurePostModerationState(
         `[curve-status] Locked comments on post ${state.postId} for resolved ${event.key}`
       );
     } catch (error) {
-      // Retried on the next poll because commentsLocked remains unset.
       console.error(
         `[curve-status] Could not lock comments on post ${state.postId} for ${event.key}`,
         error
       );
     }
-  } else if (
-    isActiveStatus(event.status) &&
-    state.commentsLocked &&
-    publisher.unlockPost
-  ) {
+  } else if (!shouldLock && state.commentsLocked && publisher.unlockPost) {
     try {
       await publisher.unlockPost({ postId: state.postId });
       delete state.commentsLocked;
       changed = true;
       console.log(
-        `[curve-status] Unlocked comments on post ${state.postId} for reopened ${event.key}`
+        `[curve-status] Unlocked comments on post ${state.postId} for ${event.key}`
       );
     } catch (error) {
       console.error(
@@ -228,11 +208,13 @@ async function createPostForEvent(
 ): Promise<void> {
   // Include every update known at creation time in the post body. Later
   // updates edit this same post instead of creating comments.
+  const text = renderPostBody(event, event.updates);
   const post = await publisher.createPost({
     title: renderTitle(event),
-    text: renderPostBody(event, event.updates),
-    ...flairForNewPost(event, settings),
+    text,
+    ...(settings.postFlairId ? { flairId: settings.postFlairId } : {}),
   });
+  state.renderedBodyHash = renderedBodyHash(text);
   state.postId = post.id;
   state.suppressed = false;
   state.publishedUpdateIds = [
@@ -241,16 +223,13 @@ async function createPostForEvent(
       ...event.updates.map((update) => update.id),
     ]),
   ];
-  if (isResolvedStatus(event.status) && settings.resolvedFlairId) {
-    state.resolvedFlairApplied = true;
-  }
   delete state.postPinned;
   delete state.postDistinguished;
   delete state.commentsLocked;
   await saveState(store, event, state);
   result.postsCreated += 1;
   console.log(`[curve-status] Created post ${post.id} for ${event.key}`);
-  await ensurePostModerationState(event, state, publisher, store);
+  await ensurePostModerationState(event, state, publisher, store, settings);
 }
 
 async function updatePostWithMissingUpdates(
@@ -259,19 +238,23 @@ async function updatePostWithMissingUpdates(
   publisher: Publisher,
   settings: SyncSettings,
   store: KeyValueStore,
-  result: SyncResult
+  result: SyncResult,
+  force = false
 ): Promise<void> {
   if (!state.postId) return;
   const published = new Set(state.publishedUpdateIds);
   const missing = event.updates.filter((update) => !published.has(update.id));
   const statusChanged = state.lastStatus !== undefined && state.lastStatus !== event.status;
-  if (missing.length === 0 && !statusChanged) return;
+  const text = renderPostBody(event, event.updates);
+  const bodyChanged = state.renderedBodyHash !== renderedBodyHash(text);
+  if (!force && missing.length === 0 && !statusChanged && !bodyChanged) return;
 
   try {
     await publisher.editPost({
       postId: state.postId,
-      text: renderPostBody(event, event.updates),
+      text,
     });
+    state.renderedBodyHash = renderedBodyHash(text);
     state.publishedUpdateIds = [
       ...new Set([
         ...state.publishedUpdateIds,
@@ -281,7 +264,7 @@ async function updatePostWithMissingUpdates(
     await saveState(store, event, state);
     result.postsUpdated += 1;
     console.log(
-      `[curve-status] Edited post ${state.postId} for ${event.key} with ${missing.length} new update(s)`
+      `[curve-status] Edited post ${state.postId} for ${event.key} with ${missing.length} new update(s)${bodyChanged && missing.length === 0 ? ' (silent Curve change)' : ''}`
     );
   } catch (error) {
     const unavailable = publisher.isPostUnavailable
@@ -294,7 +277,7 @@ async function updatePostWithMissingUpdates(
     );
     state.replacementCount = (state.replacementCount ?? 0) + 1;
     delete state.postId;
-    delete state.resolvedFlairApplied;
+    delete state.renderedBodyHash;
     delete state.postPinned;
     delete state.postDistinguished;
     delete state.commentsLocked;
@@ -308,13 +291,26 @@ async function processEvent(
   store: KeyValueStore,
   publisher: Publisher,
   settings: SyncSettings,
-  result: SyncResult
+  result: SyncResult,
+  now: Date,
+  force = false
 ): Promise<void> {
   let state = await loadState(store, event);
 
   if (!state) {
+    if (!force && !maintenanceWindowReached(event, now)) {
+      state = {
+        publishedUpdateIds: [],
+        baseline: baselinePoll,
+        suppressed: false,
+        waitingForMaintenanceWindow: true,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveState(store, event, state);
+      return;
+    }
     const suppressBaselineHistory =
-      baselinePoll && !isActiveStatus(event.status);
+      !force && baselinePoll && !isActiveStatus(event.status);
     state = {
       publishedUpdateIds: suppressBaselineHistory
         ? event.updates.map((update) => update.id)
@@ -336,6 +332,29 @@ async function processEvent(
     return;
   }
 
+  if (state.waitingForMaintenanceWindow && !force) {
+    if (!maintenanceWindowReached(event, now)) {
+      await saveState(store, event, state);
+      return;
+    }
+    delete state.waitingForMaintenanceWindow;
+    if (isResolvedStatus(event.status)) {
+      state.suppressed = true;
+      state.publishedUpdateIds = event.updates.map((update) => update.id);
+      await saveState(store, event, state);
+      return;
+    }
+    await createPostForEvent(event, state, publisher, settings, store, result);
+    return;
+  }
+
+  if (force && (state.suppressed || state.waitingForMaintenanceWindow)) {
+    state.suppressed = false;
+    delete state.waitingForMaintenanceWindow;
+    await createPostForEvent(event, state, publisher, settings, store, result);
+    return;
+  }
+
   if (state.suppressed) {
     // A resolved historical event stays silent, including a later postmortem.
     // If Curve ever reopens it as active, treat that as newsworthy again.
@@ -350,19 +369,51 @@ async function processEvent(
       return;
     }
     state.suppressed = false;
+    if (!maintenanceWindowReached(event, now)) {
+      state.waitingForMaintenanceWindow = true;
+      await saveState(store, event, state);
+      return;
+    }
     await createPostForEvent(event, state, publisher, settings, store, result);
     return;
   }
 
   if (!state.postId) {
+    if (!force && !maintenanceWindowReached(event, now)) {
+      state.waitingForMaintenanceWindow = true;
+      await saveState(store, event, state);
+      return;
+    }
     // Previous post creation failed after state was saved; retry next poll.
     await createPostForEvent(event, state, publisher, settings, store, result);
     return;
   }
 
-  await updatePostWithMissingUpdates(event, state, publisher, settings, store, result);
-  await maybeApplyResolvedFlair(event, state, publisher, settings, store);
-  await ensurePostModerationState(event, state, publisher, store);
+  if (force && publisher.isPostUnavailable) {
+    const unavailable = await publisher
+      .isPostUnavailable(state.postId)
+      .catch(() => false);
+    if (unavailable) {
+      state.replacementCount = (state.replacementCount ?? 0) + 1;
+      delete state.postId;
+      delete state.renderedBodyHash;
+      delete state.postPinned;
+      delete state.postDistinguished;
+      delete state.commentsLocked;
+      await createPostForEvent(event, state, publisher, settings, store, result);
+      return;
+    }
+  }
+  await updatePostWithMissingUpdates(
+    event,
+    state,
+    publisher,
+    settings,
+    store,
+    result,
+    force
+  );
+  await ensurePostModerationState(event, state, publisher, store, settings);
 }
 
 /**
@@ -374,6 +425,8 @@ export async function syncCurveEvents(input: {
   store: KeyValueStore;
   publisher: Publisher;
   settings: SyncSettings;
+  now?: Date;
+  forceEventKey?: string;
 }): Promise<SyncResult> {
   const result: SyncResult = {
     baseline: false,
@@ -408,7 +461,9 @@ export async function syncCurveEvents(input: {
           input.store,
           input.publisher,
           input.settings,
-          result
+          result,
+          input.now ?? new Date(),
+          input.forceEventKey === event.key
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -419,7 +474,7 @@ export async function syncCurveEvents(input: {
       }
     }
 
-    if (baselinePoll && result.errors.length === 0) {
+    if (baselinePoll && !input.forceEventKey && result.errors.length === 0) {
       await input.store.set(BASELINE_KEY, new Date().toISOString());
     }
     return result;

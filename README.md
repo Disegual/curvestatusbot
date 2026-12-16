@@ -24,7 +24,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.11**.
+The app is published as unlisted; the latest functional update is **v1.0.0**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -59,7 +59,7 @@ Declared in `devvit.json`:
 
 - `redis`: per-installation deduplication state and a short sync lock.
 - `reddit` with moderator scope: create and edit the incident post as the app,
-  check whether a stored post was removed/deleted, optionally set post flair,
+  check whether a stored post was removed/deleted, apply the legacy post flair,
   and verify the moderator menu action.
 - `http` for `status.curve.com` only: read the public status JSON above.
 
@@ -102,13 +102,12 @@ review), no baseline is marked and the next scheduled poll retries.
 Moderators can configure these per installation:
 
 - **Enable Curve Status polling** — default on.
-- **Also post scheduled maintenances** — default off.
-- **Post flair template ID/text** — optional override. By default, the app
-  looks up and uses the existing `⚡Service Update` post flair template in
-  the installed subreddit.
-- **Resolved post flair template ID/text** — optional. If set, new already
-  resolved posts use it and existing incident posts are switched to it after
-  resolution on a best-effort basis.
+- **Also post scheduled maintenances** — default off. When enabled, a
+  maintenance is announced 24 hours before its scheduled start.
+- **Lock comments when resolved** — default on.
+- **Distinguish incident posts** — default on.
+- **Pin incident posts** — default on. Active posts are pinned and resolved
+  posts are unpinned.
 
 There are also moderator-only subreddit menu actions:
 
@@ -119,6 +118,8 @@ There are also moderator-only subreddit menu actions:
 - **Bot health check** — run a live Curve Status fetch and show polling state,
   last successful sync time, latest incident, or the latest fetch error. It
   opens the latest Reddit incident post when one exists.
+- **Repair latest post** — refresh the latest incident post, or recreate it
+  with the full update history if it is missing, removed, or deleted.
 - **Scheduled maintenances** — fetch scheduled maintenances now and open the
   maintenance happening now, the next upcoming one, or the most recently
   updated one. If the app already created a Reddit post for it, the action
@@ -163,7 +164,7 @@ npm run launch      # devvit publish / review submission
    r/CurveCard. If the Developer Portal asks for terms/privacy URLs because of
    the HTTP permission, provide public URLs before submitting.
 5. A moderator of r/CurveCard installs the approved app in r/CurveCard and
-   sets the post flair template ID if the community requires flair.
+   checks the lock, distinguish, and pin settings.
 6. Immediately after installation, check the app logs and the subreddit:
    historical resolved incidents should not appear; an already-active incident
    may create one current post. Use **Check Curve Status now** only if a manual
@@ -179,15 +180,28 @@ npm run launch      # devvit publish / review submission
   playtest before installing in r/CurveCard.
 - Polling is every 5 minutes, so a Reddit post or edit can lag Curve Status by
   up to about 5 minutes plus platform scheduling delay.
-- Only incidents returned by the public incidents endpoint are mirrored. If
-  Curve removes/rewrites an old update without adding a new update ID or
-  changing incident status, the app may not refresh the Reddit post.
-- Incident posts are pinned/stickied and moderator-distinguished when
-  created. After resolution they are unpinned and comments are locked
-  automatically; if Curve reopens the incident as active, the post is pinned
-  again and comments are unlocked.
+- Only incidents returned by the public incidents endpoint are mirrored.
+  Silent Curve edits to update text or affected components are detected by
+  comparing the rendered post body and are edited into the existing post.
+- Pin, distinguish, and lock behaviour can be toggled in the app settings.
+  With the defaults, incident posts are pinned/stickied and
+  moderator-distinguished when created; after resolution they are unpinned
+  and comments are locked automatically. If Curve reopens the incident as
+  active, the post is pinned again and comments are unlocked.
 
 ## Changelog
+
+### v1.0.0 — 2026-12-16
+
+- Silent Curve edits to existing update text or affected components now
+  refresh the existing Reddit post.
+- Scheduled maintenances, when enabled, are announced 24 hours before their
+  scheduled start.
+- Added the moderator-only **Repair latest post** menu action to refresh or
+  recreate the latest incident post.
+- Removed flair fields from the app settings and added toggles for locking
+  comments when resolved, distinguishing incident posts, and pinning incident
+  posts.
 
 ### v0.0.11 — 2026-12-16
 

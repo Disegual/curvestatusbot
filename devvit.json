@@ -29,6 +29,13 @@
         "forUserType": "moderator",
         "label": "Bot health check",
         "location": "subreddit"
+      },
+      {
+        "description": "Refresh or recreate the latest incident post (moderators only).",
+        "endpoint": "/internal/menu/repair-latest-post",
+        "forUserType": "moderator",
+        "label": "Repair latest post",
+        "location": "subreddit"
       }
     ]
   },
@@ -72,33 +79,27 @@
       },
       "includeScheduledMaintenances": {
         "defaultValue": false,
-        "helpText": "Off by default. When enabled, scheduled maintenances use the same one-post-per-event flow as incidents, with updates edited into the post.",
+        "helpText": "Off by default. When enabled, a scheduled maintenance is posted 24 hours before it starts, then updated in the same post.",
         "label": "Also post scheduled maintenances",
         "type": "boolean"
       },
-      "postFlairId": {
-        "defaultValue": "",
-        "helpText": "Optional override. Leave blank to automatically use the existing \u26a1Service Update post flair template when present.",
-        "label": "Post flair template ID (optional)",
-        "type": "string"
+      "lockResolvedPosts": {
+        "defaultValue": true,
+        "helpText": "When enabled, comments are locked automatically after resolution and unlocked if the incident reopens.",
+        "label": "Lock comments when resolved",
+        "type": "boolean"
       },
-      "postFlairText": {
-        "defaultValue": "",
-        "helpText": "Optional editable flair text override. Leave blank to keep the \u26a1Service Update template text.",
-        "label": "Post flair text (optional)",
-        "type": "string"
+      "distinguishPosts": {
+        "defaultValue": true,
+        "helpText": "When enabled, incident posts are distinguished as moderator posts.",
+        "label": "Distinguish incident posts",
+        "type": "boolean"
       },
-      "resolvedFlairId": {
-        "defaultValue": "",
-        "helpText": "If set, the app tries to switch the incident post to this flair after resolution.",
-        "label": "Resolved post flair template ID (optional)",
-        "type": "string"
-      },
-      "resolvedFlairText": {
-        "defaultValue": "",
-        "helpText": "Optional editable flair text to use with the resolved flair template ID.",
-        "label": "Resolved post flair text (optional)",
-        "type": "string"
+      "pinPosts": {
+        "defaultValue": true,
+        "helpText": "When enabled, active incident posts are pinned and unpinned after resolution.",
+        "label": "Pin incident posts",
+        "type": "boolean"
       }
     }
   },
