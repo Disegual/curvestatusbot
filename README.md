@@ -1,0 +1,166 @@
+# Curve Status Bot for r/CurveCard
+
+A server-only Devvit Web moderation/community app that mirrors official Curve
+Status incidents into the subreddit where it is installed (intended:
+r/CurveCard).
+
+- Polls Curve Status every 5 minutes using the Devvit scheduler.
+- Creates **one Reddit post per new incident**.
+- Adds **one comment per later official incident update**, in chronological
+  order.
+- Stores incident-to-post mapping and published update IDs in Devvit Redis for
+  deduplication.
+- Runs entirely on Reddit's Devvit infrastructure. No VPS or always-on home
+  computer is required.
+- Posts and comments are created as the app account (`runAs: 'APP'`), not as a
+  moderator or ordinary user.
+
+This project was built and tested locally only. It has not been logged in,
+uploaded, published, reviewed, installed, or used to create real Reddit
+content yet.
+
+## Fetch Domains
+
+### `status.curve.com`
+
+The app makes read-only HTTPS GET requests to the public Curve Status JSON
+endpoints:
+
+- `https://status.curve.com/api/v2/incidents.json`
+- Only if the optional scheduled-maintenance setting is enabled:
+  `https://status.curve.com/api/v2/scheduled-maintenances.json`
+
+These are the public Atlassian Statuspage-style endpoints for
+<https://status.curve.com>. No Curve account, API key, cookie, personal data,
+or user-generated content is sent. The response is used only to create/update
+the incident post and update comments described above. The domain must be
+approved through Reddit's Devvit HTTP fetch review before live fetching works.
+
+## Terms and privacy
+
+- [Terms of Use](TERMS.md)
+- [Privacy Policy](PRIVACY.md)
+
+## Permissions
+
+Declared in `devvit.json`:
+
+- `redis`: per-installation deduplication state and a short sync lock.
+- `reddit` with moderator scope: create the incident post/comments as the app,
+  check whether a stored post was removed/deleted, optionally set post flair,
+  and verify the moderator menu action.
+- `http` for `status.curve.com` only: read the public status JSON above.
+
+No `reddit.asUser` permission is requested.
+
+## Baseline behaviour (first install)
+
+Install/upgrade triggers return immediately; the first successful scheduled
+(or manual menu) sync is a baseline:
+
+- Historical resolved/postmortem/completed incidents are recorded as seen and
+  **do not** create retroactive Reddit posts. A later postmortem update to one
+  of those suppressed historical incidents also stays silent.
+- An incident that is still active at first install
+  (investigating/identified/monitoring, or an enabled maintenance that is
+  scheduled/in progress/verifying) **does** get one post immediately, because
+  it is current community-relevant information. All updates known at that
+  moment are included in the post body to avoid comment spam.
+- After baseline, every newly seen incident gets one post, even if it was
+  created and resolved between two 5-minute polls. Updates already known at
+  post creation are included in the body; only later updates become comments.
+
+If the first fetch fails (for example because the fetch domain is still under
+review), no baseline is marked and the next scheduled poll retries.
+
+## Deduplication, retries, and deleted posts
+
+- A Redis lock with a 4-minute expiry prevents overlapping scheduler/menu runs
+  from posting twice.
+- State is saved after each successful post and after each successful comment.
+  A failed comment remains unpublished and is retried on the next poll.
+- Network/API-shape failures happen before any Reddit mutation, are logged,
+  and are retried by the next cron tick.
+- If commenting fails and the stored post is verified removed/deleted, the app
+  creates one replacement post containing the full known update history and
+  stores the new post ID. Transient/unknown errors do not trigger replacement.
+
+## Settings
+
+Moderators can configure these per installation:
+
+- **Enable Curve Status polling** — default on.
+- **Also post scheduled maintenances** — default off.
+- **Post flair template ID/text** — optional, but set the ID before enabling
+  live posting if r/CurveCard requires post flair. The exact flair is a
+  moderator choice and is intentionally not hard-coded.
+- **Resolved post flair template ID/text** — optional. If set, new already
+  resolved posts use it and existing incident posts are switched to it after
+  resolution on a best-effort basis.
+
+There are also moderator-only subreddit menu actions:
+
+- **Check Curve Status now** — run a manual sync/test immediately.
+- **Show latest Curve Status** — fetch Curve Status now, show a toast with the
+  current unresolved incident (or the most recently updated resolved incident
+  if none is active), and open its official incident page.
+
+## Local development
+
+Requirements: Node.js 24+.
+
+```bash
+npm install
+npm test
+```
+
+`npm test` runs TypeScript typechecking, ESLint, unit tests, and the Vite
+Devvit build. Unit tests use fixtures/fakes only; they do not contact Reddit
+or Curve.
+
+Useful scripts:
+
+```bash
+npm run build       # build dist/server/index.cjs
+npm run dev         # devvit playtest (requires Reddit login)
+npm run deploy      # test + devvit upload (requires login)
+npm run launch      # devvit publish / review submission
+```
+
+## Go-live checklist
+
+1. Use the existing Devvit app `curvestatusbot`
+   (https://developers.reddit.com/apps/curvestatusbot); do not register a
+   second app for this bot.
+2. Log in with the Reddit account that owns the app (`npx devvit login`).
+   The account owner can authorize from an iPhone browser if prompted; the
+   code/build/upload commands run on the development computer.
+3. Playtest the existing app in a private test subreddit first.
+   Verify the live Curve JSON shape, baseline behaviour, post/comment format,
+   and logs there.
+4. Upload/publish for Reddit review. The `status.curve.com` fetch domain and
+   app must be approved before live external fetching/installation in
+   r/CurveCard. If the Developer Portal asks for terms/privacy URLs because of
+   the HTTP permission, provide public URLs before submitting.
+5. A moderator of r/CurveCard installs the approved app in r/CurveCard and
+   sets the post flair template ID if the community requires flair.
+6. Immediately after installation, check the app logs and the subreddit:
+   historical resolved incidents should not appear; an already-active incident
+   may create one current post. Use **Check Curve Status now** only if a manual
+   verification is needed.
+
+## Known assumptions and limits
+
+- The public Curve page was verified visually, but the JSON endpoint itself
+  could not be fetched with the read-only tools available during local build.
+  The parser therefore treats the documented Statuspage shape defensively:
+  optional fields may be missing, unknown fields are ignored, and a payload
+  without `incidents[]` fails safely without posting. Confirm the endpoint in
+  playtest before installing in r/CurveCard.
+- Polling is every 5 minutes, so a Reddit post/comment can lag Curve Status by
+  up to about 5 minutes plus platform scheduling delay.
+- Only incidents returned by the public incidents endpoint are mirrored. If
+  Curve removes/rewrites an old update, the app does not edit old Reddit
+  comments.
+- The app does not pin/highlight posts, lock comments, or edit the original
+  post body after creation; updates are comments, with optional resolved flair.

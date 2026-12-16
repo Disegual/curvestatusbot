@@ -1,0 +1,195 @@
+import { context, reddit, redis, settings } from '@devvit/web/server';
+import type { T3 } from '@devvit/web/shared';
+import { selectLatestEvent } from '../core/latest.js';
+import { eventUrl, statusLabel } from '../core/render.js';
+import { parseStatuspagePayload } from '../core/statuspage.js';
+import { syncCurveEvents } from '../core/sync.js';
+import type {
+  CurveEvent,
+  Publisher,
+  SyncResult,
+  SyncSettings,
+} from '../core/types.js';
+
+const INCIDENTS_URL = 'https://status.curve.com/api/v2/incidents.json';
+const MAINTENANCES_URL =
+  'https://status.curve.com/api/v2/scheduled-maintenances.json';
+
+async function fetchJson(url: string): Promise<unknown> {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      accept: 'application/json',
+      'user-agent': 'curvestatusbot Devvit app for r/CurveCard',
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Curve Status fetch failed: HTTP ${response.status} ${url}`);
+  }
+  return response.json() as Promise<unknown>;
+}
+
+async function getSyncSettings(): Promise<
+  SyncSettings & { enabled: boolean }
+> {
+  const [
+    enabled,
+    includeScheduledMaintenances,
+    postFlairId,
+    postFlairText,
+    resolvedFlairId,
+    resolvedFlairText,
+  ] = await Promise.all([
+    settings.get<boolean>('enabled'),
+    settings.get<boolean>('includeScheduledMaintenances'),
+    settings.get<string>('postFlairId'),
+    settings.get<string>('postFlairText'),
+    settings.get<string>('resolvedFlairId'),
+    settings.get<string>('resolvedFlairText'),
+  ]);
+
+  const clean = (value: string | undefined): string | undefined => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  };
+
+  const cleanPostFlairId = clean(postFlairId);
+  const cleanPostFlairText = clean(postFlairText);
+  const cleanResolvedFlairId = clean(resolvedFlairId);
+  const cleanResolvedFlairText = clean(resolvedFlairText);
+  return {
+    enabled: enabled ?? true,
+    includeScheduledMaintenances: includeScheduledMaintenances ?? false,
+    ...(cleanPostFlairId ? { postFlairId: cleanPostFlairId } : {}),
+    ...(cleanPostFlairText ? { postFlairText: cleanPostFlairText } : {}),
+    ...(cleanResolvedFlairId
+      ? { resolvedFlairId: cleanResolvedFlairId }
+      : {}),
+    ...(cleanResolvedFlairText
+      ? { resolvedFlairText: cleanResolvedFlairText }
+      : {}),
+  };
+}
+
+function createPublisher(subredditName: string): Publisher {
+  return {
+    async createPost(input) {
+      const post = await reddit.submitPost({
+        subredditName,
+        title: input.title,
+        text: input.text,
+        runAs: 'APP',
+        sendreplies: false,
+        ...(input.flairId ? { flairId: input.flairId } : {}),
+        ...(input.flairText ? { flairText: input.flairText } : {}),
+      });
+      return { id: post.id };
+    },
+    async createComment(input) {
+      const comment = await reddit.submitComment({
+        id: input.postId as T3,
+        text: input.text,
+        runAs: 'APP',
+      });
+      return { id: comment.id };
+    },
+    async isPostUnavailable(postId) {
+      try {
+        const post = await reddit.getPostById(postId as T3);
+        return post.removed || post.removedByCategory === 'deleted';
+      } catch (error) {
+        console.error(
+          `[curve-status] Could not verify stored post ${postId}`,
+          error
+        );
+        return false;
+      }
+    },
+    async setPostFlair(input) {
+      await reddit.setPostFlair({
+        subredditName,
+        postId: input.postId as T3,
+        ...(input.flairId ? { flairTemplateId: input.flairId } : {}),
+        ...(input.flairText ? { text: input.flairText } : {}),
+      });
+    },
+  };
+}
+
+export async function runCurveStatusSync(
+  source: 'install' | 'upgrade' | 'scheduler' | 'menu'
+): Promise<SyncResult & { enabled: boolean }> {
+  const syncSettings = await getSyncSettings();
+  if (!syncSettings.enabled) {
+    console.log(`[curve-status] Sync from ${source} skipped: disabled`);
+    return {
+      enabled: false,
+      baseline: false,
+      fetched: 0,
+      postsCreated: 0,
+      commentsCreated: 0,
+      suppressed: 0,
+      skippedLocked: false,
+      errors: [],
+    };
+  }
+
+  const subredditName =
+    context.subredditName ?? (await reddit.getCurrentSubreddit()).name;
+
+  // Fetch first, mutate Reddit/Redis second. A network or API-shape failure
+  // therefore creates nothing and is simply retried on the next cron tick.
+  const incidentsPayload = await fetchJson(INCIDENTS_URL);
+  const events: CurveEvent[] = parseStatuspagePayload(
+    incidentsPayload,
+    'incident'
+  );
+
+  if (syncSettings.includeScheduledMaintenances) {
+    const maintenancesPayload = await fetchJson(MAINTENANCES_URL);
+    events.push(
+      ...parseStatuspagePayload(maintenancesPayload, 'maintenance')
+    );
+    events.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  const result = await syncCurveEvents({
+    events,
+    store: redis,
+    publisher: createPublisher(subredditName),
+    settings: syncSettings,
+  });
+  console.log(
+    `[curve-status] Sync from ${source} for r/${subredditName}:`,
+    result
+  );
+  return { enabled: true, ...result };
+}
+
+
+export type LatestCurveStatus = {
+  text: string;
+  url: string;
+  appearance: 'neutral' | 'success';
+};
+
+/** Fetch Curve Status now and summarise the current/latest incident for a menu toast. */
+export async function getLatestCurveStatus(): Promise<LatestCurveStatus> {
+  const payload = await fetchJson(INCIDENTS_URL);
+  const events = parseStatuspagePayload(payload, 'incident');
+  const latest = selectLatestEvent(events);
+  if (!latest) {
+    return {
+      text: 'Curve Status: no incidents reported.',
+      url: 'https://status.curve.com',
+      appearance: 'success',
+    };
+  }
+  const name = latest.name.replace(/\s+/g, ' ').trim();
+  const shortName = name.length > 110 ? `${name.slice(0, 107).trimEnd()}...` : name;
+  return {
+    text: `Latest Curve Status: ${statusLabel(latest.status)} — ${shortName}`,
+    url: eventUrl(latest),
+    appearance: latest.status === 'resolved' ? 'success' : 'neutral',
+  };
+}

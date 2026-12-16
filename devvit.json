@@ -1,0 +1,95 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "menu": {
+    "items": [
+      {
+        "description": "Run one Curve Status sync immediately (moderators only).",
+        "endpoint": "/internal/menu/check-curve-status",
+        "forUserType": "moderator",
+        "label": "Check Curve Status now",
+        "location": "subreddit"
+      },
+      {
+        "description": "Show and open the current or latest Curve Status incident (moderators only).",
+        "endpoint": "/internal/menu/latest-curve-status",
+        "forUserType": "moderator",
+        "label": "Show latest Curve Status",
+        "location": "subreddit"
+      }
+    ]
+  },
+  "name": "curvestatusbot",
+  "permissions": {
+    "http": {
+      "domains": [
+        "status.curve.com"
+      ],
+      "enable": true
+    },
+    "reddit": {
+      "enable": true,
+      "scope": "moderator"
+    },
+    "redis": true
+  },
+  "scheduler": {
+    "tasks": {
+      "curveStatusPoll": {
+        "cron": "*/5 * * * *",
+        "endpoint": "/internal/scheduler/curve-status-poll"
+      }
+    }
+  },
+  "scripts": {
+    "build": "npm run build",
+    "dev": "npm run build:watch"
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "settings": {
+    "subreddit": {
+      "enabled": {
+        "defaultValue": true,
+        "helpText": "When disabled, scheduled checks do nothing. Existing Reddit posts are left untouched.",
+        "label": "Enable Curve Status polling",
+        "type": "boolean"
+      },
+      "includeScheduledMaintenances": {
+        "defaultValue": false,
+        "helpText": "Off by default. When enabled, scheduled maintenances use the same one-post-per-event and comment-per-update flow as incidents.",
+        "label": "Also post scheduled maintenances",
+        "type": "boolean"
+      },
+      "postFlairId": {
+        "defaultValue": "",
+        "helpText": "Paste the r/CurveCard post flair template ID chosen by moderators. Leave blank only if the community does not require flair.",
+        "label": "Post flair template ID (optional)",
+        "type": "string"
+      },
+      "postFlairText": {
+        "defaultValue": "",
+        "helpText": "Optional editable flair text to use with the flair template ID.",
+        "label": "Post flair text (optional)",
+        "type": "string"
+      },
+      "resolvedFlairId": {
+        "defaultValue": "",
+        "helpText": "If set, the app tries to switch the incident post to this flair after resolution.",
+        "label": "Resolved post flair template ID (optional)",
+        "type": "string"
+      },
+      "resolvedFlairText": {
+        "defaultValue": "",
+        "helpText": "Optional editable flair text to use with the resolved flair template ID.",
+        "label": "Resolved post flair text (optional)",
+        "type": "string"
+      }
+    }
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/on-app-install",
+    "onAppUpgrade": "/internal/triggers/on-app-upgrade"
+  }
+}

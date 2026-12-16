@@ -1,0 +1,94 @@
+export type CurveEventKind = 'incident' | 'maintenance';
+
+export type CurveComponent = {
+  name: string;
+  status?: string;
+};
+
+export type CurveUpdate = {
+  id: string;
+  status: string;
+  body: string;
+  createdAt: string;
+  displayAt?: string;
+};
+
+export type CurveEvent = {
+  /** Stable local key, e.g. incident:abc or maintenance:abc. */
+  key: string;
+  sourceId: string;
+  kind: CurveEventKind;
+  name: string;
+  status: string;
+  impact?: string;
+  createdAt: string;
+  startedAt?: string;
+  resolvedAt?: string;
+  scheduledFor?: string;
+  scheduledUntil?: string;
+  shortlink?: string;
+  components: CurveComponent[];
+  updates: CurveUpdate[];
+};
+
+export type IncidentState = {
+  postId?: string;
+  /** Update IDs already included in the post body or published as comments. */
+  publishedUpdateIds: string[];
+  /** True when this event existed in the first successful baseline poll. */
+  baseline: boolean;
+  /** True when baseline deliberately suppressed a resolved historical event. */
+  suppressed: boolean;
+  resolvedFlairApplied?: boolean;
+  replacementCount?: number;
+  lastStatus?: string;
+  updatedAt: string;
+};
+
+export type KeyValueStore = {
+  get(key: string): Promise<string | undefined>;
+  set(
+    key: string,
+    value: string,
+    options?: { nx?: boolean; expiration?: Date }
+  ): Promise<string>;
+  del(key: string): Promise<void>;
+};
+
+export type Publisher = {
+  createPost(input: {
+    title: string;
+    text: string;
+    flairId?: string;
+    flairText?: string;
+  }): Promise<{ id: string }>;
+  createComment(input: {
+    postId: string;
+    text: string;
+  }): Promise<{ id: string }>;
+  /** Return true only when the stored post is known deleted/removed/gone. */
+  isPostUnavailable?(postId: string): Promise<boolean>;
+  setPostFlair?(input: {
+    postId: string;
+    flairId?: string;
+    flairText?: string;
+  }): Promise<void>;
+};
+
+export type SyncSettings = {
+  includeScheduledMaintenances: boolean;
+  postFlairId?: string;
+  postFlairText?: string;
+  resolvedFlairId?: string;
+  resolvedFlairText?: string;
+};
+
+export type SyncResult = {
+  baseline: boolean;
+  fetched: number;
+  postsCreated: number;
+  commentsCreated: number;
+  suppressed: number;
+  skippedLocked: boolean;
+  errors: string[];
+};
