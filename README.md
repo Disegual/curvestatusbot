@@ -16,9 +16,10 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-This project was built and tested locally only. It has not been logged in,
-uploaded, published, reviewed, installed, or used to create real Reddit
-content yet.
+Current published version: **v0.0.3** (unlisted). The app has been playtested
+in a private test subreddit, but it has not yet been installed in r/CurveCard.
+Live fetching still depends on Reddit approving the `status.curve.com` fetch
+domain.
 
 ## Fetch Domains
 
@@ -165,3 +166,48 @@ npm run launch      # devvit publish / review submission
   changing incident status, the app may not refresh the Reddit post.
 - The app does not pin/highlight posts or lock comments. It edits the
   original post body when new updates arrive, with optional resolved flair.
+
+## Changelog
+
+### v0.0.3 — 2026-12-16
+
+- Incident updates now **edit the original Reddit post** instead of being
+  added as comments.
+- Updates in the post body use Reddit Markdown, with bold status/date headings
+  and blank lines around a `***` horizontal rule between updates.
+- Confirmed that both subreddit menu commands are moderator-only in
+  `devvit.json` and are checked again server-side for moderator post
+  permissions.
+- Updated the README, Terms of Use, and Privacy Policy to describe post edits
+  instead of update comments.
+- Published as an unlisted Devvit app and synchronized to GitHub.
+
+### v0.0.2 — 2026-12-16
+
+- First unlisted Devvit publication.
+- Added the public GitHub repository, Terms of Use, and Privacy Policy links
+  required for the HTTP fetch permission.
+- At this version, later incident updates were still added as comments. This
+  behaviour was replaced in v0.0.3.
+
+### Playtest versions v0.0.1.x — 2026-12-16
+
+- Added moderator-only subreddit menu actions:
+  - **Check Curve Status now**
+  - **Show latest Curve Status**
+- Incident posts and menu actions link directly to the official incident page
+  at `https://status.curve.com/incidents/<incident-id>`.
+- Added baseline handling so historical resolved incidents do not create
+  retroactive posts, while an already-active incident can create one current
+  post.
+- Added Redis deduplication, a sync lock, retry behaviour, replacement-post
+  handling for deleted/removed stored posts, optional post/resolved flair,
+  and optional scheduled-maintenance mirroring (off by default).
+- Playtested in the private `r/curvestatusbot_dev` subreddit. Live fetching
+  remained blocked pending Reddit approval of the `status.curve.com` domain.
+
+### Initial local version — 2026-12-16
+
+- Built the server-only Devvit app with 5-minute Curve Status polling.
+- Added one-post-per-incident mirroring, defensive Statuspage JSON parsing,
+  direct official incident links, and local unit tests.
