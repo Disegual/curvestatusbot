@@ -17,8 +17,9 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-Current published version: **v0.0.5** (unlisted). The app has been playtested
-in a private test subreddit, but it has not yet been installed in r/CurveCard.
+The app is published as unlisted; the latest functional update is **v0.0.4**.
+It has been playtested in a private test subreddit, but it has not yet been
+installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
 domain.
 
@@ -169,11 +170,6 @@ npm run launch      # devvit publish / review submission
   original post body when new updates arrive, with optional resolved flair.
 
 ## Changelog
-
-### v0.0.5 — 2026-12-16
-
-- Synchronized the README and changelog between Devvit and GitHub.
-- Corrected the current published version shown in the README.
 
 ### v0.0.4 — 2026-12-16
 
