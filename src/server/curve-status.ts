@@ -29,7 +29,9 @@ async function fetchJson(url: string): Promise<unknown> {
   return response.json() as Promise<unknown>;
 }
 
-async function getSyncSettings(): Promise<
+async function getSyncSettings(
+  subredditName: string
+): Promise<
   SyncSettings & { enabled: boolean }
 > {
   const [
@@ -53,8 +55,23 @@ async function getSyncSettings(): Promise<
     return trimmed ? trimmed : undefined;
   };
 
-  const cleanPostFlairId = clean(postFlairId);
+  let cleanPostFlairId = clean(postFlairId);
   const cleanPostFlairText = clean(postFlairText);
+  if (!cleanPostFlairId) {
+    try {
+      const templates = await reddit.getPostFlairTemplates(subredditName);
+      const normalize = (value: string) =>
+        value.replace(/\s+/g, '').toLocaleLowerCase();
+      cleanPostFlairId = templates.find(
+        (template) => normalize(template.text) === normalize('⚡Service Update')
+      )?.id;
+    } catch (error) {
+      console.error(
+        `[curve-status] Could not look up the Service Update flair in r/${subredditName}`,
+        error
+      );
+    }
+  }
   const cleanResolvedFlairId = clean(resolvedFlairId);
   const cleanResolvedFlairText = clean(resolvedFlairText);
   return {
@@ -115,7 +132,9 @@ function createPublisher(subredditName: string): Publisher {
 export async function runCurveStatusSync(
   source: 'install' | 'upgrade' | 'scheduler' | 'menu'
 ): Promise<SyncResult & { enabled: boolean }> {
-  const syncSettings = await getSyncSettings();
+  const subredditName =
+    context.subredditName ?? (await reddit.getCurrentSubreddit()).name;
+  const syncSettings = await getSyncSettings(subredditName);
   if (!syncSettings.enabled) {
     console.log(`[curve-status] Sync from ${source} skipped: disabled`);
     return {
@@ -129,9 +148,6 @@ export async function runCurveStatusSync(
       errors: [],
     };
   }
-
-  const subredditName =
-    context.subredditName ?? (await reddit.getCurrentSubreddit()).name;
 
   // Fetch first, mutate Reddit/Redis second. A network or API-shape failure
   // therefore creates nothing and is simply retried on the next cron tick.

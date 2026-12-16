@@ -64,13 +64,13 @@
       },
       "postFlairId": {
         "defaultValue": "",
-        "helpText": "Paste the r/CurveCard post flair template ID chosen by moderators. Leave blank only if the community does not require flair.",
+        "helpText": "Optional override. Leave blank to automatically use the existing ⚡Service Update post flair template when present.",
         "label": "Post flair template ID (optional)",
         "type": "string"
       },
       "postFlairText": {
         "defaultValue": "",
-        "helpText": "Optional editable flair text to use with the flair template ID.",
+        "helpText": "Optional editable flair text override. Leave blank to keep the ⚡Service Update template text.",
         "label": "Post flair text (optional)",
         "type": "string"
       },

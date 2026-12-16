@@ -136,7 +136,7 @@ test('baseline suppresses resolved history but posts an active incident once', a
   assert.equal(first.postsCreated, 1);
   assert.equal(second.postsCreated, 0);
   assert.equal(publisher.posts.length, 1);
-  assert.match(publisher.posts[0]?.title ?? '', /Payments are delayed/);
+  assert.equal(publisher.posts[0]?.title, 'Curve Status Update: Payments are delayed');
 });
 
 test('new incident creates one post and duplicate polls do not duplicate it', async () => {
@@ -158,10 +158,10 @@ test('new incident creates one post and duplicate polls do not duplicate it', as
     publisher.posts[0]?.text ?? '',
     /This incident affected: Transactions processing, In-app Curve functionality, and Mobile wallet and wearables \(Apple Pay, Google Pay, Samsung Pay, etc\)\./
   );
-  assert.match(publisher.posts[0]?.text ?? '', /2026-12-16 10:00 UTC/);
+  assert.match(publisher.posts[0]?.text ?? '', /^Dec 16 , 10:01 UTC\n\nInvestigating - We are investigating delayed payments\./);
   assert.match(
     publisher.posts[0]?.text ?? '',
-    /Official incident page:\*\* https:\/\/status\.curve\.com\/incidents\/inc-1/
+    /via Curve Status - Incident History\nhttps:\/\/status\.curve\.com\/incidents\/inc-1$/
   );
   assert.doesNotMatch(publisher.posts[0]?.text ?? '', /stspg\.io/);
 });
@@ -200,11 +200,11 @@ test('multiple new updates edit the post once, separated by ***', async () => {
   assert.match(publisher.posts[0]?.text ?? '', /Third update/);
   assert.match(
     publisher.posts[0]?.text ?? '',
-    /Second update\.[\s\S]*\n\n\*\*\*\n\n\*\*Monitoring/
+    /Second update\.[\s\S]*\n\n\*\*\*\n\nDec 16 , 10:20 UTC\n\nMonitoring - Third update\./
   );
   assert.match(
     publisher.posts[0]?.text ?? '',
-    /Official incident page:\*\* https:\/\/status\.curve\.com\/incidents\/inc-1/
+    /via Curve Status - Incident History\nhttps:\/\/status\.curve\.com\/incidents\/inc-1$/
   );
   assert.doesNotMatch(publisher.posts[0]?.text ?? '', /added as comments/);
 });
@@ -230,7 +230,7 @@ test('resolution update edits the post', async () => {
   await syncCurveEvents({ events: [resolved], store, publisher, settings });
 
   assert.equal(publisher.edits.length, 1);
-  assert.match(publisher.posts[0]?.text ?? '', /\*\*Status:\*\* Resolved/);
+  assert.match(publisher.posts[0]?.text ?? '', /Dec 16 , 11:00 UTC\n\nResolved - Payments are working normally again\./);
   assert.match(publisher.posts[0]?.text ?? '', /Payments are working normally again/);
 });
 

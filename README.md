@@ -7,9 +7,15 @@ r/CurveCard).
 - Polls Curve Status every 5 minutes using the Devvit scheduler.
 - Creates **one Reddit post per new incident**, including a
   **“This incident affected: …”** line listing the affected Curve components.
+- Uses the legacy r/CurveCard post format: title
+  `Curve Status Update: {incident title}`, the existing
+  `⚡Service Update` flair when available, and update blocks in the form
+  `{Mon DD} , {HH:MM} UTC` followed by `{Status} - {message}`.
 - Edits that same post when later official incident updates arrive. Updates
   are shown in chronological order in the post body, separated by Reddit
   Markdown horizontal rules (`***`) with blank lines around them.
+- Ends the post with `via Curve Status - Incident History` and the direct
+  official incident URL on the next line.
 - Stores incident-to-post mapping and published update IDs in Devvit Redis for
   deduplication.
 - Runs entirely on Reddit's Devvit infrastructure. No VPS or always-on home
@@ -17,7 +23,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.4**.
+The app is published as unlisted; the latest functional update is **v0.0.7**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -95,9 +101,9 @@ Moderators can configure these per installation:
 
 - **Enable Curve Status polling** — default on.
 - **Also post scheduled maintenances** — default off.
-- **Post flair template ID/text** — optional, but set the ID before enabling
-  live posting if r/CurveCard requires post flair. The exact flair is a
-  moderator choice and is intentionally not hard-coded.
+- **Post flair template ID/text** — optional override. By default, the app
+  looks up and uses the existing `⚡Service Update` post flair template in
+  the installed subreddit.
 - **Resolved post flair template ID/text** — optional. If set, new already
   resolved posts use it and existing incident posts are switched to it after
   resolution on a best-effort basis.
@@ -170,6 +176,18 @@ npm run launch      # devvit publish / review submission
   original post body when new updates arrive, with optional resolved flair.
 
 ## Changelog
+
+### v0.0.7 — 2026-12-16
+
+- Changed incident posts to the legacy r/CurveCard format:
+  `Curve Status Update: {incident title}`.
+- Update blocks now use `{Mon DD} , {HH:MM} UTC` followed by
+  `{Status} - {message}`, with later updates edited into the same post and
+  separated by `***`.
+- Posts now end with `via Curve Status - Incident History` and the direct
+  official incident URL.
+- The app now automatically uses the existing `⚡Service Update` post flair
+  template when available, unless moderators configure an override.
 
 ### v0.0.4 — 2026-12-16
 

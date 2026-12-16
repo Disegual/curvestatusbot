@@ -1,4 +1,3 @@
-import { isResolvedStatus } from './statuspage.js';
 import type { CurveEvent, CurveUpdate } from './types.js';
 
 const OFFICIAL_STATUS_URL = 'https://status.curve.com';
@@ -38,45 +37,53 @@ export function eventUrl(event: CurveEvent): string {
 }
 
 export function renderTitle(event: CurveEvent): string {
-  const kind = event.kind === 'maintenance' ? 'Scheduled maintenance' : 'Incident';
-  const prefix = isResolvedStatus(event.status)
-    ? `[Curve Status] Resolved: `
-    : `[Curve Status] ${kind}: `;
-  const title = `${prefix}${sanitizeRedditText(event.name).replace(/\s+/g, ' ')}`;
+  const title = `Curve Status Update: ${sanitizeRedditText(event.name).replace(/\s+/g, ' ')}`;
   return title.length <= 300 ? title : `${title.slice(0, 297).trimEnd()}...`;
 }
 
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function formatOldPostDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()} , ${hours}:${minutes} UTC`;
+}
+
 function renderUpdateBlock(update: CurveUpdate): string {
-  const when = formatUtc(update.displayAt ?? update.createdAt);
-  const heading = when
-    ? `**${statusLabel(update.status)} — ${when}**`
-    : `**${statusLabel(update.status)}**`;
-  return `${heading}\n\n${sanitizeRedditText(update.body)}`;
+  const when = formatOldPostDate(update.displayAt ?? update.createdAt);
+  const message = `${statusLabel(update.status)} - ${sanitizeRedditText(update.body)}`;
+  return when ? `${when}\n\n${message}` : message;
 }
 
 export function renderPostBody(
   event: CurveEvent,
   includedUpdates: CurveUpdate[]
 ): string {
-  const lines: string[] = [];
-  lines.push(
-    event.kind === 'maintenance'
-      ? 'Curve has published a scheduled maintenance event on its official status page.'
-      : 'Curve has reported an incident on its official status page.'
-  );
-  lines.push('');
-  lines.push(`- **Status:** ${statusLabel(event.status)}`);
-  if (event.impact) lines.push(`- **Impact:** ${statusLabel(event.impact)}`);
-  const started = formatUtc(event.startedAt ?? event.createdAt);
-  if (started) lines.push(`- **Started:** ${started}`);
-  const scheduledFor = formatUtc(event.scheduledFor);
-  if (scheduledFor) lines.push(`- **Scheduled for:** ${scheduledFor}`);
-  const scheduledUntil = formatUtc(event.scheduledUntil);
-  if (scheduledUntil) lines.push(`- **Scheduled until:** ${scheduledUntil}`);
-  const resolved = formatUtc(event.resolvedAt);
-  if (resolved) lines.push(`- **Resolved:** ${resolved}`);
-  lines.push(`- **Official incident page:** ${eventUrl(event)}`);
-  lines.push('');
+  const sections: string[] = [];
+
+  if (includedUpdates.length > 0) {
+    sections.push(includedUpdates.map(renderUpdateBlock).join('\n\n***\n\n'));
+  } else {
+    const when = formatOldPostDate(event.startedAt ?? event.createdAt);
+    const message = `${statusLabel(event.status)} - ${sanitizeRedditText(event.name)}`;
+    sections.push(when ? `${when}\n\n${message}` : message);
+  }
 
   const affected = [
     ...new Set(
@@ -92,24 +99,13 @@ export function renderPostBody(
         : affected.length === 2
           ? `${affected[0]} and ${affected[1]}`
           : `${affected.slice(0, -1).join(', ')}, and ${affected.at(-1)}`;
-    lines.push(
+    sections.push(
       event.kind === 'maintenance'
         ? `This maintenance affected: ${affectedList}.`
         : `This incident affected: ${affectedList}.`
     );
-    lines.push('');
   }
 
-  if (includedUpdates.length > 0) {
-    lines.push(includedUpdates.length === 1 ? '## Update' : '## Updates so far');
-    lines.push('');
-    lines.push(includedUpdates.map(renderUpdateBlock).join('\n\n***\n\n'));
-    lines.push('');
-  }
-
-  lines.push(
-    '**This post will be edited as new official updates are published.** This is an automated mirror of Curve Status and is not a substitute for Curve support.'
-  );
-  return lines.join('\n');
+  sections.push(`via Curve Status - Incident History\n${eventUrl(event)}`);
+  return sections.join('\n\n');
 }
-
