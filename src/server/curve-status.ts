@@ -1,5 +1,6 @@
 import { context, reddit, redis, settings } from '@devvit/web/server';
 import type { T3 } from '@devvit/web/shared';
+import { formatBotHealth, type BotHealthState } from '../core/health.js';
 import {
   selectLatestEvent,
   selectScheduledMaintenance,
@@ -17,6 +18,7 @@ import type {
 const INCIDENTS_URL = 'https://status.curve.com/api/v2/incidents.json';
 const MAINTENANCES_URL =
   'https://status.curve.com/api/v2/scheduled-maintenances.json';
+const HEALTH_KEY = 'curveStatus:v1:health';
 
 async function fetchJson(url: string): Promise<unknown> {
   const response = await fetch(url, {
@@ -30,6 +32,53 @@ async function fetchJson(url: string): Promise<unknown> {
     throw new Error(`Curve Status fetch failed: HTTP ${response.status} ${url}`);
   }
   return response.json() as Promise<unknown>;
+}
+
+async function loadHealthState(): Promise<BotHealthState> {
+  try {
+    const raw = await redis.get(HEALTH_KEY);
+    return raw ? (JSON.parse(raw) as BotHealthState) : {};
+  } catch (error) {
+    console.error('[curve-status] Could not load bot health state', error);
+    return {};
+  }
+}
+
+async function recordHealthState(
+  patch: Partial<BotHealthState>
+): Promise<BotHealthState> {
+  const next = { ...(await loadHealthState()), ...patch };
+  try {
+    await redis.set(HEALTH_KEY, JSON.stringify(next));
+  } catch (error) {
+    console.error('[curve-status] Could not save bot health state', error);
+  }
+  return next;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function storedPostUrl(event: CurveEvent): Promise<string | undefined> {
+  try {
+    const rawState = await redis.get(eventStateKey(event.key));
+    const state = rawState
+      ? (JSON.parse(rawState) as { postId?: unknown })
+      : undefined;
+    if (typeof state?.postId !== 'string' || !state.postId) return undefined;
+    const post = await reddit.getPostById(state.postId as T3);
+    if (post.removed || post.removedByCategory === 'deleted') return undefined;
+    return post.permalink.startsWith('https://')
+      ? post.permalink
+      : `https://www.reddit.com${post.permalink}`;
+  } catch (error) {
+    console.error(
+      `[curve-status] Could not look up Reddit post for ${event.key}`,
+      error
+    );
+    return undefined;
+  }
 }
 
 async function getSyncSettings(
@@ -125,6 +174,10 @@ function createPublisher(subredditName: string): Publisher {
       const post = await reddit.getPostById(input.postId as T3);
       await post.sticky();
     },
+    async unpinPost(input) {
+      const post = await reddit.getPostById(input.postId as T3);
+      await post.unsticky();
+    },
     async distinguishPost(input) {
       const post = await reddit.getPostById(input.postId as T3);
       await post.distinguish();
@@ -168,33 +221,56 @@ export async function runCurveStatusSync(
     };
   }
 
-  // Fetch first, mutate Reddit/Redis second. A network or API-shape failure
-  // therefore creates nothing and is simply retried on the next cron tick.
-  const incidentsPayload = await fetchJson(INCIDENTS_URL);
-  const events: CurveEvent[] = parseStatuspagePayload(
-    incidentsPayload,
-    'incident'
-  );
-
-  if (syncSettings.includeScheduledMaintenances) {
-    const maintenancesPayload = await fetchJson(MAINTENANCES_URL);
-    events.push(
-      ...parseStatuspagePayload(maintenancesPayload, 'maintenance')
+  await recordHealthState({ lastAttemptAt: new Date().toISOString() });
+  try {
+    // Fetch first, mutate Reddit/Redis second. A network or API-shape failure
+    // therefore creates nothing and is simply retried on the next cron tick.
+    const incidentsPayload = await fetchJson(INCIDENTS_URL);
+    const events: CurveEvent[] = parseStatuspagePayload(
+      incidentsPayload,
+      'incident'
     );
-    events.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  }
 
-  const result = await syncCurveEvents({
-    events,
-    store: redis,
-    publisher: createPublisher(subredditName),
-    settings: syncSettings,
-  });
-  console.log(
-    `[curve-status] Sync from ${source} for r/${subredditName}:`,
-    result
-  );
-  return { enabled: true, ...result };
+    if (syncSettings.includeScheduledMaintenances) {
+      const maintenancesPayload = await fetchJson(MAINTENANCES_URL);
+      events.push(
+        ...parseStatuspagePayload(maintenancesPayload, 'maintenance')
+      );
+      events.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    const result = await syncCurveEvents({
+      events,
+      store: redis,
+      publisher: createPublisher(subredditName),
+      settings: syncSettings,
+    });
+    const latest = selectLatestEvent(
+      events.filter((event) => event.kind === 'incident')
+    );
+    const lastPostUrl = latest ? await storedPostUrl(latest) : undefined;
+    await recordHealthState({
+      lastSuccessAt: new Date().toISOString(),
+      ...(latest
+        ? {
+            lastIncidentName: latest.name,
+            lastIncidentStatus: statusLabel(latest.status),
+          }
+        : {}),
+      ...(lastPostUrl ? { lastPostUrl } : {}),
+    });
+    console.log(
+      `[curve-status] Sync from ${source} for r/${subredditName}:`,
+      result
+    );
+    return { enabled: true, ...result };
+  } catch (error) {
+    await recordHealthState({
+      lastErrorAt: new Date().toISOString(),
+      lastError: errorMessage(error),
+    });
+    throw error;
+  }
 }
 
 
@@ -242,26 +318,7 @@ export async function getScheduledMaintenance(): Promise<LatestCurveStatus> {
     };
   }
 
-  let url = eventUrl(maintenance);
-  try {
-    const rawState = await redis.get(eventStateKey(maintenance.key));
-    const state = rawState
-      ? (JSON.parse(rawState) as { postId?: unknown })
-      : undefined;
-    if (typeof state?.postId === 'string' && state.postId) {
-      const post = await reddit.getPostById(state.postId as T3);
-      if (!post.removed && post.removedByCategory !== 'deleted') {
-        url = post.permalink.startsWith('https://')
-          ? post.permalink
-          : `https://www.reddit.com${post.permalink}`;
-      }
-    }
-  } catch (error) {
-    console.error(
-      `[curve-status] Could not look up Reddit post for ${maintenance.key}`,
-      error
-    );
-  }
+  const url = (await storedPostUrl(maintenance)) ?? eventUrl(maintenance);
 
   const name = maintenance.name.replace(/\s+/g, ' ').trim();
   const shortName = name.length > 100 ? `${name.slice(0, 97).trimEnd()}...` : name;
@@ -273,4 +330,41 @@ export async function getScheduledMaintenance(): Promise<LatestCurveStatus> {
         ? 'success'
         : 'neutral',
   };
+}
+
+/** Moderator health check: live fetch plus last recorded sync state. */
+export async function getBotHealth(): Promise<LatestCurveStatus> {
+  const enabled = (await settings.get<boolean>('enabled')) ?? true;
+  await recordHealthState({ lastAttemptAt: new Date().toISOString() });
+  try {
+    const payload = await fetchJson(INCIDENTS_URL);
+    const events = parseStatuspagePayload(payload, 'incident');
+    const latest = selectLatestEvent(events);
+    const lastPostUrl = latest ? await storedPostUrl(latest) : undefined;
+    const state = await recordHealthState({
+      lastSuccessAt: new Date().toISOString(),
+      ...(latest
+        ? {
+            lastIncidentName: latest.name,
+            lastIncidentStatus: statusLabel(latest.status),
+          }
+        : {}),
+      ...(lastPostUrl ? { lastPostUrl } : {}),
+    });
+    return {
+      text: formatBotHealth({ enabled, fetchOk: true, state }),
+      url: lastPostUrl ?? (latest ? eventUrl(latest) : 'https://status.curve.com'),
+      appearance: 'success',
+    };
+  } catch (error) {
+    const state = await recordHealthState({
+      lastErrorAt: new Date().toISOString(),
+      lastError: errorMessage(error),
+    });
+    return {
+      text: formatBotHealth({ enabled, fetchOk: false, state }),
+      url: state.lastPostUrl ?? 'https://status.curve.com',
+      appearance: 'neutral',
+    };
+  }
 }

@@ -16,6 +16,7 @@ import type {
   UiResponse,
 } from '@devvit/web/shared';
 import {
+  getBotHealth,
   getLatestCurveStatus,
   getScheduledMaintenance,
   runCurveStatusSync,
@@ -153,6 +154,33 @@ async function handleScheduledMaintenancesMenu(
   }
 }
 
+async function handleBotHealthMenu(respond: Respond): Promise<void> {
+  if (!(await hasModeratorPostPermission())) {
+    await respond(200, {
+      showToast: {
+        text: 'You need moderator post permissions to view bot health.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+    return;
+  }
+  try {
+    const health = await getBotHealth();
+    await respond(200, {
+      showToast: { text: health.text, appearance: health.appearance },
+      navigateTo: health.url,
+    } satisfies UiResponse);
+  } catch (error) {
+    console.error('[curve-status] Bot health menu failed', error);
+    await respond(200, {
+      showToast: {
+        text: 'Bot health check failed. See app logs.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+  }
+}
+
 const server = createServer(async (req, res) => {
   // Devvit's request context can be lost across the request-body stream in
   // the playtest runtime. Capture it before reading the body and restore it
@@ -235,6 +263,17 @@ const server = createServer(async (req, res) => {
           );
         } else {
           await handleScheduledMaintenancesMenu(respond);
+        }
+        return;
+      }
+      case '/internal/menu/bot-health-check': {
+        await readJson<MenuItemRequest>(req);
+        if (requestContext) {
+          await runWithContext(requestContext, async () =>
+            handleBotHealthMenu(respond)
+          );
+        } else {
+          await handleBotHealthMenu(respond);
         }
         return;
       }

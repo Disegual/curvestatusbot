@@ -74,6 +74,7 @@ export type Publisher = {
     flairText?: string;
   }): Promise<void>;
   pinPost?(input: { postId: string }): Promise<void>;
+  unpinPost?(input: { postId: string }): Promise<void>;
   distinguishPost?(input: { postId: string }): Promise<void>;
   lockPost?(input: { postId: string }): Promise<void>;
   unlockPost?(input: { postId: string }): Promise<void>;

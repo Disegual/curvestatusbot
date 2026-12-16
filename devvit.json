@@ -22,6 +22,13 @@
         "forUserType": "moderator",
         "label": "Scheduled maintenances",
         "location": "subreddit"
+      },
+      {
+        "description": "Check fetch health, last successful sync, and latest incident (moderators only).",
+        "endpoint": "/internal/menu/bot-health-check",
+        "forUserType": "moderator",
+        "label": "Bot health check",
+        "location": "subreddit"
       }
     ]
   },

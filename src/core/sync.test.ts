@@ -36,6 +36,7 @@ class FakePublisher implements Publisher {
   edits: { postId: string; text: string }[] = [];
   unavailable = new Set<string>();
   pinned: string[] = [];
+  unpinned: string[] = [];
   distinguished: string[] = [];
   locked: string[] = [];
   unlocked: string[] = [];
@@ -61,6 +62,10 @@ class FakePublisher implements Publisher {
 
   async pinPost(input: { postId: string }): Promise<void> {
     this.pinned.push(input.postId);
+  }
+
+  async unpinPost(input: { postId: string }): Promise<void> {
+    this.unpinned.push(input.postId);
   }
 
   async distinguishPost(input: { postId: string }): Promise<void> {
@@ -254,6 +259,7 @@ test('resolution update edits the post', async () => {
 
   assert.equal(publisher.edits.length, 1);
   assert.deepEqual(publisher.pinned, ['t3_post1']);
+  assert.deepEqual(publisher.unpinned, ['t3_post1']);
   assert.deepEqual(publisher.locked, ['t3_post1']);
   assert.match(publisher.posts[0]?.text ?? '', /Dec 16 , 11:00 UTC\n\nResolved - Payments are working normally again\./);
   assert.match(publisher.posts[0]?.text ?? '', /Payments are working normally again/);
@@ -272,6 +278,7 @@ test('resolution update edits the post', async () => {
   });
   await syncCurveEvents({ events: [reopened], store, publisher, settings });
   assert.deepEqual(publisher.unlocked, ['t3_post1']);
+  assert.deepEqual(publisher.pinned, ['t3_post1', 't3_post1']);
 });
 
 test('incident without components or shortlink still renders with direct incident link', async () => {

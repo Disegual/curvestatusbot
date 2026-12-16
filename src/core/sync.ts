@@ -129,7 +129,26 @@ async function ensurePostModerationState(
   if (!state.postId) return;
   let changed = false;
 
-  if (!state.postPinned && publisher.pinPost) {
+  if (isResolvedStatus(event.status) && state.postPinned && publisher.unpinPost) {
+    try {
+      await publisher.unpinPost({ postId: state.postId });
+      delete state.postPinned;
+      changed = true;
+      console.log(
+        `[curve-status] Unpinned post ${state.postId} for resolved ${event.key}`
+      );
+    } catch (error) {
+      // Retried on the next poll because postPinned remains set.
+      console.error(
+        `[curve-status] Could not unpin post ${state.postId} for ${event.key}`,
+        error
+      );
+    }
+  } else if (
+    !isResolvedStatus(event.status) &&
+    !state.postPinned &&
+    publisher.pinPost
+  ) {
     try {
       await publisher.pinPost({ postId: state.postId });
       state.postPinned = true;

@@ -5,8 +5,8 @@ Status incidents into the subreddit where it is installed (intended:
 r/CurveCard).
 
 - Polls Curve Status every 5 minutes using the Devvit scheduler.
-- Creates **one Reddit post per new incident**, pins/stickies and distinguishes it as a moderator post, and locks
-  comments automatically once the incident is resolved. The post includes a
+- Creates **one Reddit post per new incident**, pins/stickies and distinguishes it as a moderator post, then unpins it and
+  locks comments automatically once the incident is resolved. The post includes a
   **“This incident affected: …”** line listing the affected Curve components.
 - Uses the legacy r/CurveCard post format: title
   `Curve Status Update: {incident title}`, the existing
@@ -24,7 +24,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.10**.
+The app is published as unlisted; the latest functional update is **v0.0.11**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -116,6 +116,9 @@ There are also moderator-only subreddit menu actions:
 - **Show latest Curve Status** — fetch Curve Status now, show a toast with the
   current unresolved incident (or the most recently updated resolved incident
   if none is active), and open its official incident page.
+- **Bot health check** — run a live Curve Status fetch and show polling state,
+  last successful sync time, latest incident, or the latest fetch error. It
+  opens the latest Reddit incident post when one exists.
 - **Scheduled maintenances** — fetch scheduled maintenances now and open the
   maintenance happening now, the next upcoming one, or the most recently
   updated one. If the app already created a Reddit post for it, the action
@@ -180,11 +183,19 @@ npm run launch      # devvit publish / review submission
   Curve removes/rewrites an old update without adding a new update ID or
   changing incident status, the app may not refresh the Reddit post.
 - Incident posts are pinned/stickied and moderator-distinguished when
-  created. Comments are locked
-  automatically after resolution and unlocked again if Curve reopens the
-  incident as active.
+  created. After resolution they are unpinned and comments are locked
+  automatically; if Curve reopens the incident as active, the post is pinned
+  again and comments are unlocked.
 
 ## Changelog
+
+### v0.0.11 — 2026-12-16
+
+- Incident posts are now unpinned automatically after resolution and pinned
+  again if Curve reopens the incident.
+- Added the moderator-only **Bot health check** subreddit menu action, showing
+  live fetch health, polling state, last successful sync, latest incident, or
+  the latest fetch error.
 
 ### v0.0.10 — 2026-12-16
 
