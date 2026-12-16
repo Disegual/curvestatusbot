@@ -75,18 +75,30 @@ export function renderPostBody(
   if (scheduledUntil) lines.push(`- **Scheduled until:** ${scheduledUntil}`);
   const resolved = formatUtc(event.resolvedAt);
   if (resolved) lines.push(`- **Resolved:** ${resolved}`);
-  if (event.components.length > 0) {
-    const components = event.components
-      .map((component) =>
-        component.status
-          ? `${sanitizeRedditText(component.name)} (${statusLabel(component.status)})`
-          : sanitizeRedditText(component.name)
-      )
-      .join(', ');
-    lines.push(`- **Affected services:** ${components}`);
-  }
   lines.push(`- **Official incident page:** ${eventUrl(event)}`);
   lines.push('');
+
+  const affected = [
+    ...new Set(
+      event.components
+        .map((component) => sanitizeRedditText(component.name))
+        .filter(Boolean)
+    ),
+  ];
+  if (affected.length > 0) {
+    const affectedList =
+      affected.length === 1
+        ? affected[0]
+        : affected.length === 2
+          ? `${affected[0]} and ${affected[1]}`
+          : `${affected.slice(0, -1).join(', ')}, and ${affected.at(-1)}`;
+    lines.push(
+      event.kind === 'maintenance'
+        ? `This maintenance affected: ${affectedList}.`
+        : `This incident affected: ${affectedList}.`
+    );
+    lines.push('');
+  }
 
   if (includedUpdates.length > 0) {
     lines.push(includedUpdates.length === 1 ? '## Update' : '## Updates so far');

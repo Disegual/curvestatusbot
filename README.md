@@ -169,6 +169,11 @@ npm run launch      # devvit publish / review submission
 
 ## Changelog
 
+### Unreleased
+
+- Added a **“This incident affected: …”** line to incident posts, listing the
+  affected Curve components in sentence form.
+
 ### v0.0.3 — 2026-12-16
 
 - Incident updates now **edit the original Reddit post** instead of being

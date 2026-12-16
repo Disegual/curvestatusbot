@@ -72,7 +72,14 @@ function event(overrides: Partial<CurveEvent> = {}): CurveEvent {
     impact: 'major',
     createdAt: '2026-12-16T10:00:00.000Z',
     shortlink: 'https://stspg.io/example',
-    components: [{ name: 'Card payments', status: 'partial_outage' }],
+    components: [
+      { name: 'Transactions processing', status: 'partial_outage' },
+      { name: 'In-app Curve functionality', status: 'degraded_performance' },
+      {
+        name: 'Mobile wallet and wearables (Apple Pay, Google Pay, Samsung Pay, etc)',
+        status: 'partial_outage',
+      },
+    ],
     updates: [
       {
         id: 'upd-1',
@@ -147,7 +154,10 @@ test('new incident creates one post and duplicate polls do not duplicate it', as
   assert.equal(publisher.posts.length, 1);
   assert.equal(publisher.edits.length, 0);
   assert.equal(again.postsCreated, 0);
-  assert.match(publisher.posts[0]?.text ?? '', /Affected services/);
+  assert.match(
+    publisher.posts[0]?.text ?? '',
+    /This incident affected: Transactions processing, In-app Curve functionality, and Mobile wallet and wearables \(Apple Pay, Google Pay, Samsung Pay, etc\)\./
+  );
   assert.match(publisher.posts[0]?.text ?? '', /2026-12-16 10:00 UTC/);
   assert.match(
     publisher.posts[0]?.text ?? '',
@@ -238,7 +248,7 @@ test('incident without components or shortlink still renders with direct inciden
     publisher.posts[0]?.text ?? '',
     /https:\/\/status\.curve\.com\/incidents\/inc-1/
   );
-  assert.doesNotMatch(publisher.posts[0]?.text ?? '', /Affected services/);
+  assert.doesNotMatch(publisher.posts[0]?.text ?? '', /This incident affected:/);
 });
 
 test('edit failure leaves update unpublished for the next poll', async () => {
