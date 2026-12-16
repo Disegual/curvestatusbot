@@ -17,6 +17,7 @@ import type {
 } from '@devvit/web/shared';
 import {
   getLatestCurveStatus,
+  getScheduledMaintenance,
   runCurveStatusSync,
 } from './server/curve-status.js';
 
@@ -120,6 +121,38 @@ async function handleLatestStatusMenu(respond: Respond): Promise<void> {
   }
 }
 
+async function handleScheduledMaintenancesMenu(
+  respond: Respond
+): Promise<void> {
+  if (!(await hasModeratorPostPermission())) {
+    await respond(200, {
+      showToast: {
+        text: 'You need moderator post permissions to view scheduled maintenances.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+    return;
+  }
+  try {
+    const maintenance = await getScheduledMaintenance();
+    await respond(200, {
+      showToast: {
+        text: maintenance.text,
+        appearance: maintenance.appearance,
+      },
+      navigateTo: maintenance.url,
+    } satisfies UiResponse);
+  } catch (error) {
+    console.error('[curve-status] Scheduled-maintenances menu failed', error);
+    await respond(200, {
+      showToast: {
+        text: 'Could not fetch scheduled maintenances right now. See app logs.',
+        appearance: 'neutral',
+      },
+    } satisfies UiResponse);
+  }
+}
+
 const server = createServer(async (req, res) => {
   // Devvit's request context can be lost across the request-body stream in
   // the playtest runtime. Capture it before reading the body and restore it
@@ -191,6 +224,17 @@ const server = createServer(async (req, res) => {
           );
         } else {
           await handleLatestStatusMenu(respond);
+        }
+        return;
+      }
+      case '/internal/menu/scheduled-maintenances': {
+        await readJson<MenuItemRequest>(req);
+        if (requestContext) {
+          await runWithContext(requestContext, async () =>
+            handleScheduledMaintenancesMenu(respond)
+          );
+        } else {
+          await handleScheduledMaintenancesMenu(respond);
         }
         return;
       }

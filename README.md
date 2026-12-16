@@ -24,7 +24,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.8**.
+The app is published as unlisted; the latest functional update is **v0.0.9**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -38,8 +38,9 @@ The app makes read-only HTTPS GET requests to the public Curve Status JSON
 endpoints:
 
 - `https://status.curve.com/api/v2/incidents.json`
-- Only if the optional scheduled-maintenance setting is enabled:
-  `https://status.curve.com/api/v2/scheduled-maintenances.json`
+- `https://status.curve.com/api/v2/scheduled-maintenances.json` when
+  scheduled-maintenance posting is enabled or a moderator uses the
+  **Scheduled maintenances** menu action
 
 These are the public Atlassian Statuspage-style endpoints for
 <https://status.curve.com>. No Curve account, API key, cookie, personal data,
@@ -115,6 +116,11 @@ There are also moderator-only subreddit menu actions:
 - **Show latest Curve Status** — fetch Curve Status now, show a toast with the
   current unresolved incident (or the most recently updated resolved incident
   if none is active), and open its official incident page.
+- **Scheduled maintenances** — fetch scheduled maintenances now and open the
+  maintenance happening now, the next upcoming one, or the most recently
+  updated one. If the app already created a Reddit post for it, the action
+  opens that Reddit post; otherwise it opens the official Curve page. This
+  shortcut works even when automatic maintenance posting is disabled.
 
 ## Local development
 
@@ -179,6 +185,13 @@ npm run launch      # devvit publish / review submission
   incident as active.
 
 ## Changelog
+
+### v0.0.9 — 2026-12-16
+
+- Added the moderator-only **Scheduled maintenances** subreddit menu action.
+  It recalls the maintenance happening now, the next upcoming maintenance, or
+  the most recently updated one, opening its Reddit post when one exists and
+  otherwise the official Curve page.
 
 ### v0.0.8 — 2026-12-16
 

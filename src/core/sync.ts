@@ -13,7 +13,7 @@ const PREFIX = 'curveStatus:v1';
 const BASELINE_KEY = `${PREFIX}:baselineDone`;
 const LOCK_KEY = `${PREFIX}:lock`;
 
-function stateKey(eventKey: string): string {
+export function eventStateKey(eventKey: string): string {
   return `${PREFIX}:event:${eventKey}`;
 }
 
@@ -21,7 +21,7 @@ async function loadState(
   store: KeyValueStore,
   event: CurveEvent
 ): Promise<IncidentState | undefined> {
-  const raw = await store.get(stateKey(event.key));
+  const raw = await store.get(eventStateKey(event.key));
   if (!raw) return undefined;
   try {
     const parsed = JSON.parse(raw) as Partial<IncidentState>;
@@ -64,7 +64,7 @@ async function saveState(
 ): Promise<void> {
   state.updatedAt = new Date().toISOString();
   state.lastStatus = event.status;
-  await store.set(stateKey(event.key), JSON.stringify(state));
+  await store.set(eventStateKey(event.key), JSON.stringify(state));
 }
 
 function flairForNewPost(

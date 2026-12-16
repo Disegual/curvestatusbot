@@ -1,9 +1,12 @@
 import { context, reddit, redis, settings } from '@devvit/web/server';
 import type { T3 } from '@devvit/web/shared';
-import { selectLatestEvent } from '../core/latest.js';
+import {
+  selectLatestEvent,
+  selectScheduledMaintenance,
+} from '../core/latest.js';
 import { eventUrl, statusLabel } from '../core/render.js';
 import { parseStatuspagePayload } from '../core/statuspage.js';
-import { syncCurveEvents } from '../core/sync.js';
+import { eventStateKey, syncCurveEvents } from '../core/sync.js';
 import type {
   CurveEvent,
   Publisher,
@@ -219,5 +222,55 @@ export async function getLatestCurveStatus(): Promise<LatestCurveStatus> {
     text: `Latest Curve Status: ${statusLabel(latest.status)} — ${shortName}`,
     url: eventUrl(latest),
     appearance: latest.status === 'resolved' ? 'success' : 'neutral',
+  };
+}
+
+/**
+ * Fetch scheduled maintenances now for the moderator shortcut. This works
+ * even when maintenance posting is disabled; if a Reddit post already exists
+ * for the selected maintenance, open that post, otherwise open Curve's page.
+ */
+export async function getScheduledMaintenance(): Promise<LatestCurveStatus> {
+  const payload = await fetchJson(MAINTENANCES_URL);
+  const events = parseStatuspagePayload(payload, 'maintenance');
+  const maintenance = selectScheduledMaintenance(events);
+  if (!maintenance) {
+    return {
+      text: 'Curve Status: no scheduled maintenances reported.',
+      url: 'https://status.curve.com',
+      appearance: 'success',
+    };
+  }
+
+  let url = eventUrl(maintenance);
+  try {
+    const rawState = await redis.get(eventStateKey(maintenance.key));
+    const state = rawState
+      ? (JSON.parse(rawState) as { postId?: unknown })
+      : undefined;
+    if (typeof state?.postId === 'string' && state.postId) {
+      const post = await reddit.getPostById(state.postId as T3);
+      if (!post.removed && post.removedByCategory !== 'deleted') {
+        url = post.permalink.startsWith('https://')
+          ? post.permalink
+          : `https://www.reddit.com${post.permalink}`;
+      }
+    }
+  } catch (error) {
+    console.error(
+      `[curve-status] Could not look up Reddit post for ${maintenance.key}`,
+      error
+    );
+  }
+
+  const name = maintenance.name.replace(/\s+/g, ' ').trim();
+  const shortName = name.length > 100 ? `${name.slice(0, 97).trimEnd()}...` : name;
+  return {
+    text: `Scheduled maintenance: ${statusLabel(maintenance.status)} — ${shortName}`,
+    url,
+    appearance:
+      maintenance.status.toLowerCase() === 'completed'
+        ? 'success'
+        : 'neutral',
   };
 }

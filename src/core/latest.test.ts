@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { selectLatestEvent } from './latest.js';
+import {
+  selectLatestEvent,
+  selectScheduledMaintenance,
+} from './latest.js';
 import type { CurveEvent } from './types.js';
 
 function event(partial: Partial<CurveEvent>): CurveEvent {
@@ -46,4 +49,43 @@ test('latest status falls back to the most recently updated resolved incident', 
     ],
   });
   assert.equal(selectLatestEvent([older, newer])?.sourceId, 'newer');
+});
+
+test('scheduled maintenance shortcut prefers in-progress, then next scheduled', () => {
+  const completed = event({
+    key: 'maintenance:done',
+    sourceId: 'done',
+    kind: 'maintenance',
+    status: 'completed',
+    createdAt: '2026-12-15T10:00:00Z',
+  });
+  const later = event({
+    key: 'maintenance:later',
+    sourceId: 'later',
+    kind: 'maintenance',
+    status: 'scheduled',
+    scheduledFor: '2026-12-20T10:00:00Z',
+  });
+  const next = event({
+    key: 'maintenance:next',
+    sourceId: 'next',
+    kind: 'maintenance',
+    status: 'scheduled',
+    scheduledFor: '2026-12-18T10:00:00Z',
+  });
+  assert.equal(
+    selectScheduledMaintenance([completed, later, next])?.sourceId,
+    'next'
+  );
+  const inProgress = event({
+    key: 'maintenance:now',
+    sourceId: 'now',
+    kind: 'maintenance',
+    status: 'in_progress',
+    scheduledFor: '2026-12-17T10:00:00Z',
+  });
+  assert.equal(
+    selectScheduledMaintenance([completed, next, inProgress])?.sourceId,
+    'now'
+  );
 });
