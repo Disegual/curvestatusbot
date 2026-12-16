@@ -24,7 +24,7 @@ r/CurveCard).
 - Posts are created and edited as the app account, not as a moderator or
   ordinary user. The app does not add update comments.
 
-The app is published as unlisted; the latest functional update is **v0.0.9**.
+The app is published as unlisted; the latest functional update is **v0.0.10**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
 Live fetching still depends on Reddit approving the `status.curve.com` fetch
@@ -185,6 +185,11 @@ npm run launch      # devvit publish / review submission
   incident as active.
 
 ## Changelog
+
+### v0.0.10 — 2026-12-16
+
+- Added the app profile icon: a white exclamation mark in a dark circle with
+  a red ring.
 
 ### v0.0.9 — 2026-12-16
 
