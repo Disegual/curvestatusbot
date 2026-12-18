@@ -27,26 +27,47 @@ r/CurveCard).
 The app is published as unlisted; the latest functional update is **v1.0.0**.
 It has been playtested in a private test subreddit, but it has not yet been
 installed in r/CurveCard.
-Live fetching still depends on Reddit approving the `status.curve.com` fetch
-domain.
+Live fetching is currently blocked because Reddit rejected the
+`status.curve.com` fetch-domain exception on 18 December 2026 without showing
+a reason in Developer Settings. Approval is still required before live
+fetching or installation in r/CurveCard.
 
 ## Fetch Domains
 
 ### `status.curve.com`
 
-The app makes read-only HTTPS GET requests to the public Curve Status JSON
+`status.curve.com` is Curve's public service-status page. This unofficial
+moderator/community app needs read-only access to that single domain so it can
+mirror public Curve incidents into r/CurveCard without moderators having to
+create and update incident posts manually.
+
+The app makes HTTPS GET requests only to these public, unauthenticated JSON
 endpoints:
 
-- `https://status.curve.com/api/v2/incidents.json`
-- `https://status.curve.com/api/v2/scheduled-maintenances.json` when
-  scheduled-maintenance posting is enabled or a moderator uses the
-  **Scheduled maintenances** menu action
+- `https://status.curve.com/api/v2/incidents.json` — checked by the Devvit
+  scheduler once every five minutes and by moderator-only menu actions.
+- `https://status.curve.com/api/v2/scheduled-maintenances.json` — checked only
+  when scheduled-maintenance posting is enabled by moderators, or when a
+  moderator explicitly uses the **Scheduled maintenances** menu action.
+  Scheduled-maintenance posting is off by default.
 
-These are the public Atlassian Statuspage-style endpoints for
-<https://status.curve.com>. No Curve account, API key, cookie, personal data,
-or user-generated content is sent. The response is used only to create/update
-the incident post described above. The domain must be
-approved through Reddit's Devvit HTTP fetch review before live fetching works.
+Requests have no body. The app sends no Curve account credentials, API keys,
+cookies, personal data, Reddit user data, or user-generated content. The only
+custom headers are `Accept: application/json` and a descriptive User-Agent
+identifying the app and r/CurveCard.
+
+The app does not scrape HTML, access Curve accounts, initiate payments, or
+interact with Curve's financial services. It reads only public service-status
+information already published by Curve for customers. The response is used
+solely to create one Reddit post per new incident and edit that post when
+Curve publishes later updates. Each post attributes the source to Curve Status
+and links directly to the corresponding official Curve incident page. The app
+is not affiliated with, endorsed by, or operated by Curve.
+
+Historical resolved incidents are suppressed on first install to avoid
+retroactive posts. Redis state and a short sync lock prevent duplicate posts.
+If fetching or parsing fails, the app creates and edits nothing and retries on
+a later scheduled poll.
 
 ## Terms and privacy
 
